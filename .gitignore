@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# LongScan local outputs
+*.pdf
+*.log
+.DS_Store

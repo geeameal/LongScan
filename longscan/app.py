@@ -1,0 +1,396 @@
+"""LongScan desktop user interface."""
+from pathlib import Path
+import queue
+import threading
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+
+from PIL import Image, ImageTk
+
+from . import __version__
+from . import core, scanners
+
+BG="#eef2f7"
+NAVY="#152940"
+BLUE="#2165c0"
+WHITE="#ffffff"
+MUTED="#526476"
+
+class LongScanApp:
+    def __init__(self, root):
+        self.root=root
+        root.title(f"LongScan {__version__}")
+        root.geometry("1190x820")
+        root.minsize(900,690)
+        root.configure(bg=BG)
+        self.top=None; self.bottom=None; self.current=None
+        self.preview_image=None; self.preview_photo=None
+        self.pages=[]; self.devices=[]; self.busy=False
+        self.q=queue.Queue(); self.alignment=None; self.render_token=None
+        self.paper=tk.StringVar(value=next(iter(core.PAPER)))
+        self.width=tk.StringVar(value="8.5"); self.height=tk.StringVar(value="13")
+        self.dpi=tk.StringVar(value="300")
+        self.device=tk.StringVar()
+        self.address=tk.StringVar()
+        self.dx=tk.StringVar(value="0"); self.dy=tk.StringVar(value="0")
+        self.mode=tk.StringVar(value="Original")
+        self.status=tk.StringVar(value="Ready. Select a scanner or import two overlapping scans.")
+        self.match_status=tk.StringVar(value="Load the top and bottom scans.")
+        self.top_status=tk.StringVar(value="Not loaded")
+        self.bottom_status=tk.StringVar(value="Not loaded")
+        self.preview_label=tk.StringVar(value="No page loaded")
+        self._configure_style()
+        self._build()
+        self.root.after(100,self._poll)
+        self.root.after(250,self.refresh)
+
+    def _configure_style(self):
+        s=ttk.Style(); s.theme_use("clam")
+        s.configure(".",font=("Segoe UI",10),background=BG,foreground=NAVY)
+        s.configure("TFrame",background=BG)
+        s.configure("Panel.TFrame",background=WHITE)
+        s.configure("Panel.TLabel",background=WHITE,foreground=NAVY)
+        s.configure("Small.TLabel",background=WHITE,foreground=MUTED,font=("Segoe UI",9))
+        s.configure("Title.TLabel",background=BG,foreground=NAVY,font=("Segoe UI",24,"bold"))
+        s.configure("Heading.TLabel",background=WHITE,foreground=NAVY,font=("Segoe UI",12,"bold"))
+        s.configure("TButton",padding=(8,6))
+        s.configure("Accent.TButton",background=BLUE,foreground=WHITE,borderwidth=0,font=("Segoe UI",10,"bold"))
+        s.map("Accent.TButton",background=[("active","#1954a4"),("disabled","#9aa7b7")])
+        s.configure("TCombobox",padding=4)
+        s.configure("TEntry",padding=4)
+        s.configure("TSpinbox",padding=4)
+
+    def _panel(self,parent,title):
+        frame=ttk.Frame(parent,style="Panel.TFrame",padding=12)
+        frame.pack(fill="x",pady=(0,8))
+        ttk.Label(frame,text=title,style="Heading.TLabel").pack(anchor="w",pady=(0,6))
+        return frame
+
+    def _label(self,parent,text=None,var=None):
+        return ttk.Label(parent,text=text,textvariable=var,style="Small.TLabel",wraplength=370)
+
+    def _build(self):
+        header=ttk.Frame(self.root,padding=(18,12,18,5)); header.pack(fill="x")
+        ttk.Label(header,text="LongScan",style="Title.TLabel").pack(side="left")
+        ttk.Label(header,text="Scan beyond your scanner's limits",foreground=MUTED).pack(side="left",padx=16,pady=(8,0))
+        self.progress=ttk.Progressbar(header,mode="indeterminate",length=120)
+        self.progress.pack(side="right")
+        footer=ttk.Frame(self.root,padding=(16,5));footer.pack(side="bottom",fill="x")
+        ttk.Label(footer,textvariable=self.status,wraplength=1000).pack(side="left")
+        outer=ttk.Frame(self.root,padding=(14,2,14,4));outer.pack(fill="both",expand=True)
+        left=ttk.Frame(outer,width=410);left.pack(side="left",fill="y",padx=(0,12))
+        # Compact scrolling control pane for small laptop screens.
+        scroll=tk.Canvas(left,bg=BG,width=390,highlightthickness=0)
+        sb=ttk.Scrollbar(left,orient="vertical",command=scroll.yview)
+        scroll.configure(yscrollcommand=sb.set)
+        scroll.pack(side="left",fill="both",expand=True);sb.pack(side="right",fill="y")
+        controls=ttk.Frame(scroll); win=scroll.create_window((0,0),window=controls,anchor="nw")
+        controls.bind("<Configure>",lambda e: scroll.configure(scrollregion=scroll.bbox("all")))
+        scroll.bind("<Configure>",lambda e: scroll.itemconfigure(win,width=e.width))
+
+        panel=self._panel(controls,"Scanner")
+        self.device_box=ttk.Combobox(panel,textvariable=self.device,state="readonly",width=34)
+        self.device_box.pack(fill="x",pady=(0,5))
+        row=ttk.Frame(panel,style="Panel.TFrame");row.pack(fill="x")
+        ttk.Button(row,text="Discover scanners",command=self.refresh).pack(side="left")
+        ttk.Label(row,text="DPI",style="Panel.TLabel").pack(side="left",padx=(8,4))
+        ttk.Combobox(row,textvariable=self.dpi,values=("150","200","300","400","600"),state="readonly",width=5).pack(side="left")
+        row=ttk.Frame(panel,style="Panel.TFrame");row.pack(fill="x",pady=(5,0))
+        ttk.Entry(row,textvariable=self.address,width=19).pack(side="left",fill="x",expand=True)
+        ttk.Button(row,text="Check local IP",command=self.check_ip).pack(side="left",padx=(5,0))
+        self._label(panel,text="Windows driver (WIA) or eSCL network discovery (beta).").pack(anchor="w",pady=(4,0))
+
+        panel=self._panel(controls,"1. Paper")
+        pbox=ttk.Combobox(panel,textvariable=self.paper,values=tuple(core.PAPER)+("Custom",),state="readonly")
+        pbox.pack(fill="x");pbox.bind("<<ComboboxSelected>>",self._paper_changed)
+        row=ttk.Frame(panel,style="Panel.TFrame");row.pack(fill="x",pady=(5,0))
+        self._label(row,text="Width (in)").pack(side="left")
+        ttk.Entry(row,textvariable=self.width,width=7).pack(side="left",padx=4)
+        self._label(row,text="Height (in)").pack(side="left")
+        ttk.Entry(row,textvariable=self.height,width=7).pack(side="left",padx=4)
+
+        panel=self._panel(controls,"2. Capture overlapping scans")
+        self._label(panel,text="Keep the paper straight and use the same DPI. For pass 2, slide the paper to reveal the bottom; keep ample overlap.").pack(anchor="w",pady=(0,5))
+        for kind,v in (("Top",self.top_status),("Bottom",self.bottom_status)):
+            row=ttk.Frame(panel,style="Panel.TFrame");row.pack(fill="x",pady=2)
+            ttk.Label(row,text=kind,style="Panel.TLabel",width=8).pack(side="left")
+            ttk.Button(row,text="Scan",command=lambda k=kind:self.capture(k)).pack(side="left")
+            ttk.Button(row,text="Import",command=lambda k=kind:self.import_image(k)).pack(side="left",padx=4)
+            ttk.Button(row,text="Rotate 90°",command=lambda k=kind:self.rotate(k)).pack(side="left")
+            self._label(panel,var=v).pack(anchor="w",padx=(2,0))
+
+        panel=self._panel(controls,"3. Align and review")
+        ttk.Button(panel,text="Auto-align scans",style="Accent.TButton",command=self.auto_align).pack(fill="x")
+        self._label(panel,var=self.match_status).pack(anchor="w",pady=(6,4))
+        row=ttk.Frame(panel,style="Panel.TFrame");row.pack(fill="x")
+        self._label(row,text="X offset (px)").pack(side="left")
+        ttk.Spinbox(row,textvariable=self.dx,from_=-2000,to=2000,width=7,increment=1).pack(side="left",padx=4)
+        self._label(row,text="Y (px)").pack(side="left")
+        ttk.Spinbox(row,textvariable=self.dy,from_=1,to=20000,width=8,increment=1).pack(side="left",padx=4)
+        row=ttk.Frame(panel,style="Panel.TFrame");row.pack(fill="x",pady=(6,0))
+        ttk.Combobox(row,textvariable=self.mode,values=("Original","Clean document","Grayscale","Black and white"),state="readonly",width=18).pack(side="left",fill="x",expand=True)
+        ttk.Button(row,text="Update preview",command=self.update_preview).pack(side="left",padx=(4,0))
+        row=ttk.Frame(panel,style="Panel.TFrame");row.pack(fill="x",pady=(6,0))
+        ttk.Button(row,text="Add stitched page",style="Accent.TButton",command=self.add_stitched).pack(side="left",fill="x",expand=True)
+        ttk.Button(row,text="Add top only",command=self.add_single).pack(side="left",padx=(4,0))
+        ttk.Button(panel,text="Clear current scans",command=self.clear_scans).pack(fill="x",pady=(5,0))
+
+        right=ttk.Frame(outer);right.pack(side="left",fill="both",expand=True)
+        preview_panel=ttk.Frame(right,style="Panel.TFrame",padding=10);preview_panel.pack(fill="both",expand=True)
+        head=ttk.Frame(preview_panel,style="Panel.TFrame");head.pack(fill="x")
+        ttk.Label(head,text="Page preview",style="Heading.TLabel").pack(side="left")
+        ttk.Label(head,textvariable=self.preview_label,style="Small.TLabel").pack(side="right")
+        self.canvas=tk.Canvas(preview_panel,bg="#dce3eb",highlightthickness=0)
+        self.canvas.pack(fill="both",expand=True,pady=(6,0))
+        self.canvas.bind("<Configure>",lambda e:self._show_preview())
+        # Scrollable full-resolution review opened on double click.
+        self.canvas.bind("<Double-Button-1>",lambda e:self.full_preview())
+
+        page_panel=ttk.Frame(right,style="Panel.TFrame",padding=10);page_panel.pack(fill="x",pady=(8,0))
+        ttk.Label(page_panel,text="PDF pages",style="Heading.TLabel").pack(anchor="w")
+        self.page_list=tk.Listbox(page_panel,height=3,selectmode="browse",font=("Segoe UI",10),exportselection=False,bg="white",fg=NAVY,highlightthickness=1,highlightbackground="#cbd5e1")
+        self.page_list.pack(fill="x",pady=5)
+        self.page_list.bind("<<ListboxSelect>>",self.select_page)
+        row=ttk.Frame(page_panel,style="Panel.TFrame");row.pack(fill="x")
+        ttk.Button(row,text="Move up",command=lambda:self.move_page(-1)).pack(side="left")
+        ttk.Button(row,text="Move down",command=lambda:self.move_page(1)).pack(side="left",padx=4)
+        ttk.Button(row,text="Remove",command=self.remove_page).pack(side="left")
+        ttk.Button(row,text="Export PDF",style="Accent.TButton",command=self.export).pack(side="right")
+        ttk.Button(row,text="Preview at full size",command=self.full_preview).pack(side="right",padx=5)
+        self._show_preview()
+
+    def _paper_changed(self,event=None):
+        if self.paper.get() in core.PAPER:
+            w,h=core.PAPER[self.paper.get()]
+            self.width.set(f"{w:.4g}");self.height.set(f"{h:.4g}")
+        self.render_token=None
+
+    def _paper_size(self):
+        try: w,h=float(self.width.get()),float(self.height.get())
+        except ValueError: raise ValueError("Enter valid paper dimensions in inches.")
+        if not (3<=w<=17 and 3<=h<=30):
+            raise ValueError("Paper dimensions must be within 3–17 inches wide and 3–30 inches high.")
+        return w,h
+
+    def _run(self,label,task,done):
+        if self.busy:
+            self.status.set("Please wait for the current operation.")
+            return
+        self.busy=True;self.status.set(label);self.progress.start(12)
+        def worker():
+            try: self.q.put((done,task(),None))
+            except Exception as exc: self.q.put((done,None,str(exc)))
+        threading.Thread(target=worker,daemon=True).start()
+
+    def _poll(self):
+        try:
+            while True:
+                done,result,error=self.q.get_nowait()
+                self.busy=False;self.progress.stop()
+                if error:
+                    self.status.set("Operation failed. "+error)
+                    messagebox.showerror("LongScan",error,parent=self.root)
+                else:
+                    try: done(result)
+                    except Exception as exc:
+                        self.status.set(str(exc)); messagebox.showerror("LongScan",str(exc),parent=self.root)
+        except queue.Empty: pass
+        self.root.after(100,self._poll)
+
+    def refresh(self):
+        def task():
+            result=[];notes=[]
+            try:result.extend(scanners.discover_wia())
+            except Exception as e:notes.append("WIA: "+str(e))
+            try:result.extend(scanners.discover_escl())
+            except Exception as e:notes.append("Network: "+str(e))
+            return result,notes
+        def done(result):
+            devices,notes=result;self.devices=devices
+            self._update_devices()
+            self.status.set(f"Found {len(devices)} scanner(s). "+(" ".join(notes) if notes else "Install the vendor scanner driver if your device is missing."))
+        self._run("Searching installed drivers and local AirScan advertisements…",task,done)
+
+    def _update_devices(self):
+        labels=[str(d) for d in self.devices]
+        self.device_box.configure(values=labels)
+        if labels:self.device_box.current(0)
+        else:self.device.set("")
+
+    def check_ip(self):
+        value=self.address.get().strip()
+        if not value:
+            messagebox.showinfo("Scanner IP","Enter the printer's local IP address first.");return
+        def done(device):
+            if device.identifier not in [d.identifier for d in self.devices]:
+                self.devices.append(device)
+            self._update_devices()
+            self.device_box.current(next(i for i,d in enumerate(self.devices) if d.identifier==device.identifier))
+            self.status.set(f"Found eSCL flatbed: {device.name}. Hardware scanning remains experimental.")
+        self._run("Checking scanner capabilities…",lambda:scanners.check_escl(value),done)
+
+    def capture(self,kind):
+        idx=self.device_box.current()
+        if idx<0:
+            messagebox.showinfo("Select scanner","Discover and select a scanner, or import scanned images.");return
+        if not messagebox.askokcancel("Ready to scan",f"Place the {kind.lower()} portion of the document on the flatbed, close the lid gently, and press OK."):
+            return
+        dev=self.devices[idx];dpi=int(self.dpi.get())
+        self._run(f"Scanning {kind.lower()} portion at requested {dpi} DPI…",lambda:scanners.scan(dev,dpi),lambda im:self._set_scan(kind,im))
+
+    def import_image(self,kind):
+        if self.busy:return
+        path=filedialog.askopenfilename(title=f"Import {kind.lower()} scan",filetypes=[("Images","*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp"),("All files","*.*")])
+        if path:
+            self._run("Loading scan…",lambda:core.load_image(path),lambda im:self._set_scan(kind,im))
+
+    def _set_scan(self,kind,image):
+        if kind=="Top":
+            self.top=image;self.top_status.set(f"Loaded · {image.width} × {image.height} px")
+        else:
+            self.bottom=image;self.bottom_status.set(f"Loaded · {image.width} × {image.height} px")
+        self.alignment=None;self.render_token=None;self.current=None
+        self.preview_image=image;self.preview_label.set(f"{kind} scan · {image.width} × {image.height} px")
+        self._show_preview()
+        self.match_status.set("Both scans loaded. Click Auto-align." if self.top is not None and self.bottom is not None else "Load the other portion, with overlapping content.")
+        self.status.set(f"{kind} scan loaded. Inspect it before continuing.")
+
+    def rotate(self,kind):
+        if self.busy:return
+        image=self.top if kind=="Top" else self.bottom
+        if image is not None:self._set_scan(kind,image.transpose(Image.Transpose.ROTATE_270))
+
+    def auto_align(self):
+        if self.busy:return
+        if self.top is None or self.bottom is None:
+            messagebox.showinfo("Two scans needed","Load both overlapping scans first.");return
+        try:paper=self._paper_size()
+        except Exception as e: messagebox.showerror("Paper size",str(e));return
+        top,bottom=self.top,self.bottom
+        def done(alignment):
+            self.alignment=alignment
+            self.dx.set(str(alignment.dx));self.dy.set(str(alignment.dy))
+            self.match_status.set(f"{alignment.message} (match score {alignment.confidence:.2f})")
+            self.update_preview()
+        self._run("Analyzing the common image area and matching text…",lambda:core.estimate_alignment(top,bottom,paper),done)
+
+    def _token(self):
+        return (id(self.top),id(self.bottom),int(self.dx.get()),int(self.dy.get()),self.mode.get(),self._paper_size())
+
+    def update_preview(self):
+        if self.busy:return
+        if self.top is None or self.bottom is None:
+            messagebox.showinfo("Two scans needed","Load both scans before stitching.");return
+        try: token=self._token()
+        except Exception as e: messagebox.showerror("Invalid offsets or page size",str(e));return
+        top,bottom=self.top,self.bottom
+        def task():
+            stitched=core.stitch(top,bottom,token[2],token[3])
+            return core.enhance(stitched,token[4])
+        def done(image):
+            self.current=image;self.render_token=token;self.preview_image=image
+            self.preview_label.set(f"Stitched preview · {image.width} × {image.height} px")
+            self.page_list.selection_clear(0,"end")
+            self._show_preview()
+            length=image.height/image.width*token[5][0]
+            if abs(length-token[5][1])>0.6:
+                self.status.set(f"Check alignment: estimated content length {length:.2f} in versus target {token[5][1]:.2f} in.")
+            else:self.status.set("Review the seam and all text. Double-click preview for full-size inspection.")
+        self._run("Generating the stitched preview…",task,done)
+
+    def add_stitched(self):
+        if self.busy:return
+        try:
+            if self.current is None or self.preview_image is not self.current or self.render_token!=self._token():
+                messagebox.showinfo("Preview required","Auto-align or Update preview first, then inspect the seam.");return
+        except Exception as e:messagebox.showerror("LongScan",str(e));return
+        # Every page is explicitly reviewed, even high-confidence alignment.
+        warning = "The automatic match is uncertain or was manually entered. " if self.alignment is None or not self.alignment.reliable else ""
+        if not messagebox.askyesno("Review page",warning+"Have you checked the whole preview, including the join, for duplicated or missing text?"):
+            return
+        self.pages.append((self.current.copy(),self.render_token[5]))
+        self._refresh_pages()
+        self.clear_scans()
+        self.status.set(f"Page {len(self.pages)} added. Load the next document or export PDF.")
+
+    def add_single(self):
+        if self.busy:return
+        if self.top is None:messagebox.showinfo("No scan","Import or scan a whole page into Top.");return
+        try: paper=self._paper_size()
+        except Exception as exc:messagebox.showerror("Paper size",str(exc));return
+        if not messagebox.askyesno("Single scan","Does the upper scan contain the entire document, with no missing bottom portion?"):
+            return
+        self.pages.append((core.enhance(self.top,self.mode.get()),paper))
+        self._refresh_pages();self.clear_scans()
+        self.status.set(f"Single scan added as page {len(self.pages)}.")
+
+    def clear_scans(self):
+        if self.busy:return
+        self.top=self.bottom=self.current=self.preview_image=None
+        self.alignment=self.render_token=None
+        self.top_status.set("Not loaded");self.bottom_status.set("Not loaded")
+        self.dx.set("0");self.dy.set("0")
+        self.match_status.set("Load the top and bottom scans.")
+        self.preview_label.set("No page loaded");self._show_preview()
+
+    def _show_preview(self):
+        c=self.canvas;c.delete("all");w=max(10,c.winfo_width());h=max(10,c.winfo_height())
+        if self.preview_image is None:
+            c.create_text(w//2,h//2,text="Your scan preview will appear here",fill=MUTED,font=("Segoe UI",12));return
+        thumb=self.preview_image.copy();thumb.thumbnail((max(1,w-12),max(1,h-12)),Image.Resampling.LANCZOS)
+        self.preview_photo=ImageTk.PhotoImage(thumb)
+        c.create_image(w//2,h//2,image=self.preview_photo)
+
+    def full_preview(self):
+        if self.preview_image is None:return
+        win=tk.Toplevel(self.root);win.title("Full-resolution page review");win.geometry("950x700")
+        frame=ttk.Frame(win);frame.pack(fill="both",expand=True)
+        ca=tk.Canvas(frame,bg="#cbd5e1");xs=ttk.Scrollbar(frame,orient="horizontal",command=ca.xview);ys=ttk.Scrollbar(frame,orient="vertical",command=ca.yview)
+        ca.configure(xscrollcommand=xs.set,yscrollcommand=ys.set)
+        ys.pack(side="right",fill="y");xs.pack(side="bottom",fill="x");ca.pack(fill="both",expand=True)
+        ca.photo=ImageTk.PhotoImage(self.preview_image)
+        ca.create_image(0,0,image=ca.photo,anchor="nw")
+        ca.configure(scrollregion=(0,0,self.preview_image.width,self.preview_image.height))
+        ca.bind("<ButtonPress-1>",lambda e:ca.scan_mark(e.x,e.y))
+        ca.bind("<B1-Motion>",lambda e:ca.scan_dragto(e.x,e.y,gain=1))
+
+    def _refresh_pages(self,selection=None):
+        self.page_list.delete(0,"end")
+        for i,(im,paper) in enumerate(self.pages,1):
+            self.page_list.insert("end",f"Page {i}   ·   {paper[0]:.3g} × {paper[1]:.3g} in   ·   {im.width} × {im.height} px")
+        if selection is not None and 0<=selection<len(self.pages):
+            self.page_list.selection_set(selection);self.page_list.see(selection)
+
+    def _selected(self):
+        s=self.page_list.curselection();return int(s[0]) if s else None
+    def select_page(self,event=None):
+        i=self._selected()
+        if i is not None:
+            self.preview_image=self.pages[i][0];self.preview_label.set(f"Saved page {i+1}");self._show_preview()
+    def move_page(self,direction):
+        i=self._selected()
+        if i is not None and 0<=i+direction<len(self.pages):
+            self.pages[i],self.pages[i+direction]=self.pages[i+direction],self.pages[i];self._refresh_pages(i+direction)
+    def remove_page(self):
+        i=self._selected()
+        if i is not None and messagebox.askyesno("Remove page",f"Remove page {i+1} from the PDF queue?"):
+            del self.pages[i];self._refresh_pages();self.preview_image=None;self.preview_label.set("No page selected");self._show_preview()
+    def export(self):
+        if self.busy:return
+        if not self.pages:
+            messagebox.showinfo("No pages","Add at least one reviewed page before exporting.");return
+        dest=filedialog.asksaveasfilename(title="Export scanned PDF",defaultextension=".pdf",initialfile="LongScan.pdf",filetypes=[("PDF document","*.pdf")])
+        if not dest:return
+        pages=list(self.pages)
+        def done(path):
+            self.status.set(f"Saved {path.name} ({len(pages)} pages).")
+            messagebox.showinfo("PDF exported",f"Saved {len(pages)} pages to:\n{path}")
+        self._run("Creating PDF locally…",lambda:core.export_pdf(pages,dest),done)
+
+def main():
+    root=tk.Tk()
+    LongScanApp(root)
+    root.mainloop()
+
+if __name__=="__main__":
+    main()

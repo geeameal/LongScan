@@ -1,0 +1,179 @@
+"""Image alignment and multipage export; no scanner hardware required."""
+from dataclasses import dataclass
+from pathlib import Path
+import io
+
+import cv2
+import numpy as np
+from PIL import Image, ImageOps, ImageEnhance
+from reportlab.pdfgen import canvas
+from reportlab.lib.utils import ImageReader
+
+PAPER = {
+    "Long bond (8.5 x 13 in)": (8.5, 13),
+    "Legal (8.5 x 14 in)": (8.5, 14),
+    "Letter (8.5 x 11 in)": (8.5, 11),
+    "A4 (210 x 297 mm)": (210 / 25.4, 297 / 25.4),
+}
+
+@dataclass(frozen=True)
+class Alignment:
+    dx: int
+    dy: int
+    confidence: float
+    reliable: bool
+    message: str
+
+def load_image(path):
+    with Image.open(path) as im:
+        return ImageOps.exif_transpose(im).convert("RGB")
+
+def prepare_pair(top, bottom):
+    """Normalize a very small width mismatch without changing aspect ratio."""
+    a, b = top.convert("RGB"), bottom.convert("RGB")
+    if abs(a.width - b.width) > a.width * .05:
+        raise ValueError("Scans have very different widths. Use the same scan resolution and area for both halves.")
+    if a.width != b.width:
+        b = b.resize((a.width, round(b.height * a.width / b.width)), Image.Resampling.LANCZOS)
+    return a, b
+
+def expected_offset(top, bottom, paper):
+    return max(1, min(top.height - 1, round(top.width * paper[1] / paper[0] - bottom.height)))
+
+def _ink(image, scale):
+    gray = np.array(image.convert("L"))
+    resized = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    # A blurred local background estimate makes matching tolerant of lighting differences.
+    bg = cv2.GaussianBlur(resized, (0, 0), 5)
+    return np.maximum(bg.astype(np.float32) - resized.astype(np.float32), 0)
+
+def estimate_alignment(top, bottom, paper):
+    """Find a conservative 2-D translation in a bounded overlap search.
+
+    Coordinates are the position of the lower image relative to the upper image.
+    Multiple content-rich templates vote; ambiguous results require manual review.
+    """
+    a, b = prepare_pair(top, bottom)
+    expected = expected_offset(a, b, paper)
+    scale = min(1., 950 / a.width)
+    aa, bb = _ink(a, scale), _ink(b, scale)
+    ah, aw = aa.shape
+    bh, bw = bb.shape
+    pred = expected * scale
+    # Search around plausible geometry, allowing significant repositioning error.
+    margin = max(25, int(ah * .18))
+    ymin, ymax = max(1, int(pred) - margin), min(int(ah * .80), int(pred) + margin)
+    x_margin = max(5, round(aw * .055))
+    votes = []
+    # Use distinct horizontal bands near the top of the second scan.
+    for frac in (.035, .12, .22, .33, .43):
+        y = int(bh * frac)
+        ph = min(max(28, int(bh * .15)), bh - y, ah - y - ymin)
+        x = int(bw * .17)
+        pw = int(bw * .66)
+        if ph < 24 or pw < 25:
+            continue
+        patch = bb[y:y+ph, x:x+pw]
+        if patch.std() < 2.0:
+            continue
+        sx = max(0, x-x_margin); ex = min(aw, x+x_margin+pw)
+        sy = max(0, y+ymin); ey = min(ah, y+ymax+ph)
+        region = aa[sy:ey, sx:ex]
+        if region.shape[0] < ph or region.shape[1] < pw:
+            continue
+        res = cv2.matchTemplate(region, patch, cv2.TM_CCOEFF_NORMED)
+        _, peak, _, (mx, my) = cv2.minMaxLoc(res)
+        if not np.isfinite(peak):
+            continue
+        dx, dy = sx+mx-x, sy+my-y
+        # Compare the best peak to alternatives outside a small tolerance window.
+        masked = res.copy()
+        radius = 7
+        masked[max(0,my-radius):my+radius+1, max(0,mx-radius):mx+radius+1] = -1
+        alternative = float(masked.max()) if masked.size else -1
+        votes.append((dx, dy, float(peak), float(peak)-alternative))
+    if not votes:
+        return Alignment(0, expected, 0, False, "No distinctive overlapping text found. Adjust manually before adding.")
+    # Cluster independent votes by translation, favor high scores and agreement.
+    def cluster(v):
+        return [u for u in votes if abs(u[0]-v[0]) <= 4 and abs(u[1]-v[1]) <= 5]
+    best = max(votes, key=lambda v: sum(max(0,u[2]-.25) for u in cluster(v)))
+    group = cluster(best)
+    dx = round(float(np.median([v[0] for v in group])) / scale)
+    dy = round(float(np.median([v[1] for v in group])) / scale)
+    score = float(np.mean([v[2] for v in group]))
+    distinctive = float(np.mean([v[3] for v in group]))
+    reliable = (len(group)>=2 and score>=.55 and distinctive>=.035) or (len(group)==1 and score>=.88 and distinctive>=.12)
+    reliable = reliable and 0 < dy < a.height and abs(dx) < a.width*.06
+    if not reliable:
+        return Alignment(dx, max(1,min(dy,a.height-1)), score, False,
+                         "Overlap match is uncertain. Check seams and adjust the pixel offsets manually.")
+    return Alignment(dx, dy, score, True, "Overlap found. Inspect the preview before adding the page.")
+
+def stitch(top, bottom, dx, dy):
+    """Compose the scans with a seam in a low-ink part of the overlap.
+
+    No generative filling; all actual content comes from the supplied images.
+    """
+    a, b = prepare_pair(top, bottom)
+    dx, dy = int(dx), int(dy)
+    if not 0 < dy < a.height:
+        raise ValueError("Vertical offset must leave an overlap between scans (1 to %d pixels)." % (a.height-1))
+    if abs(dx) >= a.width*.20:
+        raise ValueError("Horizontal offset is too large. Reposition the paper or adjust alignment.")
+    xmin, xmax = min(0,dx), max(a.width,dx+b.width)
+    ymax = max(a.height,dy+b.height)
+    if ymax > a.height+b.height:
+        raise ValueError("Invalid alignment.")
+    result = Image.new("RGB", (xmax-xmin, ymax), "white")
+    result.paste(a, (-xmin,0))
+    # Pick a seam in the middle half of the overlap; keep complete rows on one side.
+    overlap = min(a.height-dy,b.height)
+    xlo, xhi = max(0,dx), min(a.width,dx+b.width)
+    g1 = np.asarray(a.convert("L"))[dy:dy+overlap,xlo:xhi]
+    g2 = np.asarray(b.convert("L"))[:overlap,xlo-dx:xhi-dx]
+    start, end = int(overlap*.25), max(int(overlap*.75),int(overlap*.25)+1)
+    ink = np.mean((g1<180)|(g2<180),axis=1)
+    # Stable tie-break towards center, avoiding text as far as possible.
+    idx = np.arange(start,end)
+    seam = int(idx[np.argmin(ink[start:end] + .02*np.abs(idx-overlap*.5)/max(1,overlap))])
+    if seam < b.height:
+        result.paste(b.crop((0,seam,b.width,b.height)),(dx-xmin,dy+seam))
+    return result
+
+def enhance(image, mode):
+    im = image.convert("RGB")
+    if mode == "Original":
+        return im
+    if mode == "Grayscale":
+        return im.convert("L").convert("RGB")
+    if mode == "Clean document":
+        # Modest global contrast only. Color signatures are preserved.
+        return ImageOps.autocontrast(im, cutoff=.35)
+    if mode == "Black and white":
+        gray = np.array(im.convert("L"))
+        out = cv2.adaptiveThreshold(gray,255,cv2.ADAPTIVE_THRESH_GAUSSIAN_C,cv2.THRESH_BINARY,35,15)
+        return Image.fromarray(out).convert("RGB")
+    raise ValueError("Unknown enhancement.")
+
+def export_pdf(pages, path, quality=92):
+    """Pages are (PIL image, (width inches,height inches)). Fit without cropping."""
+    if not pages:
+        raise ValueError("Add at least one reviewed page first.")
+    dest = Path(path)
+    if dest.suffix.lower() != ".pdf":
+        dest = dest.with_suffix(".pdf")
+    pdf = canvas.Canvas(str(dest), pageCompression=1)
+    pdf.setTitle("LongScan document")
+    for image, paper in pages:
+        w,h = paper[0]*72,paper[1]*72
+        pdf.setPageSize((w,h))
+        im = image.convert("RGB")
+        s = min(w/im.width,h/im.height)
+        buf = io.BytesIO()
+        im.save(buf,format="JPEG",quality=quality,subsampling=0,optimize=True)
+        buf.seek(0)
+        pdf.drawImage(ImageReader(buf),(w-im.width*s)/2,(h-im.height*s)/2,im.width*s,im.height*s)
+        pdf.showPage()
+    pdf.save()
+    return dest
