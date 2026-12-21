@@ -22,18 +22,33 @@ jobs:
       - name: Run tests
         run: python -m unittest discover -s tests -v
       - name: Build executable
-        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name LongScan --hidden-import=win32com.client --hidden-import=pythoncom --hidden-import=pywintypes --collect-all=cv2 --collect-all=pypdfium2 --collect-all=pypdfium2_raw run.py
-      - name: Verify executable
+        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name LongScan --hidden-import=win32com.client --hidden-import=pythoncom --hidden-import=pywintypes --collect-all=cv2 --collect-all=pypdfium2 --collect-all=pypdfium2_raw run.py
+      - name: Package portable Windows folder
         shell: pwsh
         run: |
-          if (!(Test-Path dist/LongScan.exe)) { throw "Build output missing" }
-          Get-Item dist/LongScan.exe | Select Name, Length
-          $smoke = Start-Process -FilePath (Resolve-Path dist/LongScan.exe).Path -ArgumentList '--self-test' -PassThru -Wait
-          if ($smoke.ExitCode -ne 0) { throw "Packaged PDF import/export smoke test failed" }
+          if (!(Test-Path dist/LongScan/LongScan.exe)) { throw "Build output missing" }
+          if (!(Test-Path dist/LongScan/_internal)) { throw "Bundled libraries missing" }
+          python -m zipfile -c LongScan-Windows.zip dist/LongScan
+          if ($LASTEXITCODE -ne 0) { throw "ZIP creation failed" }
+          python -c "import zipfile; z = zipfile.ZipFile('LongScan-Windows.zip'); assert z.testzip() is None; assert 'LongScan/LongScan.exe' in z.namelist(); z.close()"
+          if ($LASTEXITCODE -ne 0) { throw "ZIP integrity check failed" }
+          $hash = (Get-FileHash LongScan-Windows.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  LongScan-Windows.zip" | Set-Content LongScan-Windows.zip.sha256 -Encoding ascii
+      - name: Verify extracted portable release
+        shell: pwsh
+        run: |
+          # Test the actual distribution ZIP, not the original build folder.
+          Expand-Archive -LiteralPath LongScan-Windows.zip -DestinationPath "portable check" -Force
+          $exe = (Resolve-Path "portable check/LongScan/LongScan.exe").Path
+          if (!(Test-Path "portable check/LongScan/_internal")) { throw "Extracted libraries missing" }
+          $smoke = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList '--self-test' -PassThru -Wait
+          if ($smoke.ExitCode -ne 0) { throw "Extracted portable package smoke test failed" }
       - uses: actions/upload-artifact@v4
         with:
           name: LongScan-Windows
-          path: dist/LongScan.exe
+          path: |
+            LongScan-Windows.zip
+            LongScan-Windows.zip.sha256
           if-no-files-found: error
 
   publish-release:
@@ -58,8 +73,8 @@ jobs:
             echo "$tag already has a release; use a new version for a new release."
             exit 0
           fi
-          (cd release-files && zip -q ../LongScan-Windows.zip LongScan.exe)
-          sha256sum LongScan-Windows.zip > LongScan-Windows.zip.sha256
+          cd release-files
+          sha256sum -c LongScan-Windows.zip.sha256
           gh release create "$tag" LongScan-Windows.zip LongScan-Windows.zip.sha256 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "LongScan $tag for Windows" --generate-notes

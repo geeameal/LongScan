@@ -1,14 +1,16 @@
 # LongScan: illustrated user guide
 
-LongScan combines overlapping scans of a single long sheet into a full-page image and exports one or more pages to PDF. This guide describes **LongScan v0.1.3 for Windows**.
+LongScan combines overlapping scans of a single long sheet into a full-page image and exports one or more pages to PDF. This guide describes **LongScan v0.1.4 for Windows**.
 
 ## 1. Download and open
 
 1. Open [the latest release](https://github.com/geeameal/LongScan/releases/latest).
 2. Download **LongScan-Windows.zip** from the release's Assets.
-3. Extract the ZIP file, then open **LongScan.exe**. The executable is currently unsigned; use only this repository's build or build from source.
+3. Right-click the ZIP and choose **Extract All**. Open the extracted **LongScan** folder, then open **LongScan.exe**. Keep **_internal** beside the executable; do not copy the EXE alone or launch it from inside the ZIP. The executable is unsigned; use only this repository's build or build from source.
 
-If the release is not yet available, open [Actions builds](https://github.com/geeameal/LongScan/actions), select the latest successful Windows build, and download its **LongScan-Windows** artifact. You may need to sign in for an Actions artifact.
+The portable v0.1.4 package avoids startup self-extraction. If v0.1.3 reported a decompression error, download v0.1.4 instead. An optional SHA-256 checksum is provided in the release Assets to verify the downloaded ZIP.
+
+If the release is not yet available, open [Actions builds](https://github.com/geeameal/LongScan/actions), select the latest successful Windows build, and download its **LongScan-Windows** artifact and then extract the enclosed portable ZIP. You may need to sign in for an Actions artifact.
 
 Install the manufacturer's Windows **scanner driver** beforehand. A working Wi-Fi printing driver alone does not guarantee scanning support.
 

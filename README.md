@@ -4,7 +4,7 @@
 
 LongScan is a free, software-only Windows desktop app designed for stitching two overlapping flatbed scans into a complete long-format document. It was conceived for users of A4 scanners who need to scan Philippine long bond paper (8.5 × 13 inches), US legal (8.5 × 14 inches), and other formats without buying new hardware.
 
-## v0.1.3 – broader scanner compatibility
+## v0.1.4 – portable Windows folder and broader scanner compatibility
 
 - Local Windows Image Acquisition (WIA) scanner detection and scanning, using your installed vendor scanner driver.
 - Local eSCL/AirScan discovery via mDNS and manual private IPv4 address checks (experimental). No broad network port sweep.
@@ -31,7 +31,7 @@ If automatic detection fails, use **Find more (NAPS2)** or capture both portions
 
 ## Download / run
 
-Download **LongScan-Windows.zip** from the [latest GitHub release](https://github.com/geeameal/LongScan/releases/latest). Extract the ZIP and open `LongScan.exe`. If a release is still being built, check [Actions](https://github.com/geeameal/LongScan/actions) for the latest successful Windows artifact (GitHub sign-in may be required for artifacts). The executable is unsigned; use builds from this repository or inspect/build the source yourself.
+Download **LongScan-Windows.zip** from the [latest GitHub release](https://github.com/geeameal/LongScan/releases/latest). **Extract the entire ZIP** with Windows Extract All. Open the extracted `LongScan` folder and launch `LongScan.exe`. Keep the `_internal` folder beside the executable. v0.1.4 uses a portable folder instead of a self-extracting executable to avoid the startup extraction error reported for v0.1.3. If a release is still being built, check [Actions](https://github.com/geeameal/LongScan/actions) for the latest successful Windows artifact (GitHub sign-in may be required for artifacts); extract the enclosed portable ZIP as well. The executable is unsigned; use builds from this repository or inspect/build the source yourself.
 
 Alternatively, install Python 3.11 (64-bit), download/clone this repo, then double-click `start.bat`. Or run:
 
@@ -85,7 +85,7 @@ Please open an issue with your scanner make/model, Windows version, connection t
 ```powershell
 python -m pip install -r requirements-dev.txt
 python -m unittest discover -s tests -v
-python -m PyInstaller --noconfirm --clean --onefile --windowed --name LongScan --hidden-import=win32com.client --hidden-import=pythoncom --hidden-import=pywintypes --collect-all=cv2 --collect-all=pypdfium2 --collect-all=pypdfium2_raw run.py
+python -m PyInstaller --noconfirm --clean --onedir --windowed --name LongScan --hidden-import=win32com.client --hidden-import=pythoncom --hidden-import=pywintypes --collect-all=cv2 --collect-all=pypdfium2 --collect-all=pypdfium2_raw run.py
 ```
 
 - `longscan/core.py`: image registration, stitching, PDF import and export
