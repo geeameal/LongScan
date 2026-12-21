@@ -385,6 +385,8 @@ class LongScanApp:
     def _selected(self):
         s=self.page_list.curselection();return int(s[0]) if s else None
     def select_page(self,event=None):
+        # PDFium calls must not run concurrently with the PDF-import worker.
+        if self.busy:return
         i=self._selected()
         if i is not None:
             item=self.pages[i][0]
