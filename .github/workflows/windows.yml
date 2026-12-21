@@ -35,3 +35,31 @@ jobs:
           name: LongScan-Windows
           path: dist/LongScan.exe
           if-no-files-found: error
+
+  publish-release:
+    needs: windows
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: LongScan-Windows
+          path: release-files
+      - name: Publish tested Windows ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python -c 'from longscan import __version__; print(__version__)')
+          tag="v$version"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$tag already has a release; use a new version for a new release."
+            exit 0
+          fi
+          (cd release-files && zip -q ../LongScan-Windows.zip LongScan.exe)
+          sha256sum LongScan-Windows.zip > LongScan-Windows.zip.sha256
+          gh release create "$tag" LongScan-Windows.zip LongScan-Windows.zip.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "LongScan $tag for Windows" --generate-notes

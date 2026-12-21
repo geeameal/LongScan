@@ -4,22 +4,34 @@
 
 LongScan is a free, software-only Windows desktop app designed for stitching two overlapping flatbed scans into a complete long-format document. It was conceived for users of A4 scanners who need to scan Philippine long bond paper (8.5 × 13 inches), US legal (8.5 × 14 inches), and other formats without buying new hardware.
 
-## v0.1.2 – import and append existing PDFs
+## v0.1.3 – broader scanner compatibility
 
 - Local Windows Image Acquisition (WIA) scanner detection and scanning, using your installed vendor scanner driver.
 - Local eSCL/AirScan discovery via mDNS and manual private IPv4 address checks (experimental). No broad network port sweep.
-- Import JPEG, PNG, TIFF, BMP or WebP images from any scanner or scanning app.
+- Optional NAPS2 bridge for TWAIN, WIA and eSCL scanning (experimental; requires a separate NAPS2 installation).
+- Import JPEG, PNG, TIFF, BMP, WebP or single-page PDF captures from other scanning apps, without direct device access.
 - Two-pass image alignment using overlapping text and line patterns; automatic matching plus manual X/Y pixel offsets.
 - Rotation, default locally corrected Clean document filter, Gentle contrast, original color, grayscale, and black-and-white options.
 - Review, page ordering, and multipage PDF export with standard or custom paper sizes.
 - Import an existing PDF, append more scans or PDFs, and export a new combined document without recompressing imported pages.
 - Local processing: no account, telemetry, or cloud upload.
 
-**Initial hardware test: Epson L3160 Series over Wi-Fi using WIA.** Scanner discovery, capture and two-pass alignment worked in the initial field test; broader device compatibility is not yet certified. WIA relies on a compatible Windows scanner driver and may work with Epson, Brother, Canon, HP and others, but specific devices, driver settings, and network protocols differ. eSCL is an experimental alternative, not the same as the proprietary Epson Scan protocol. If your scanner is not found or its driver rejects a scan, use the manufacturer's software to save two images and import them. TWAIN and direct vendor-specific protocol support are planned. This software cannot enlarge a scanner's physical sensor.
+**Physically tested:** Epson L3160 Series over Wi-Fi via WIA (initial version). Other Epson models and other brands, including Brother, Canon and HP, have not yet been physically tested. LongScan is designed to work across brands through standard scanner interfaces, but neither driver availability nor direct scanning on any particular untested model is guaranteed. It does not replace a dedicated long-document scanner, increase the glass size or recover unseen content. It helps you get more use out of an existing flatbed by stitching captures.
+
+### Compatibility options
+
+| Method | Requirements | Status |
+| --- | --- | --- |
+| Built-in WIA | Installed Windows scanner driver, USB or supported Wi-Fi | Epson L3160 Wi-Fi scan and stitch tested |
+| Built-in eSCL / AirScan | Compatible scanner on the local network | Experimental; mocked tests only |
+| NAPS2 bridge (TWAIN / WIA / eSCL) | Separately installed [NAPS2](https://www.naps2.com/) and a compatible scanner driver if required | Experimental; mocked CLI tests only |
+| Manual import | Two overlapping images or individual single-page PDFs of the same sheet made using any scan utility | Brand-independent input; automated processing tests |
+
+If automatic detection fails, use **Find more (NAPS2)** or capture both portions in your usual scanner software and import them. See the [compatibility instructions](docs/USER_GUIDE.md#2-connect-and-choose-your-paper) for driver setup and troubleshooting. NAPS2 is an independent project; its software and drivers are not bundled with LongScan. No manufacturer affiliation is implied.
 
 ## Download / run
 
-Go to [Actions](https://github.com/geeameal/LongScan/actions), open the latest successful **Build LongScan for Windows** run, and download the **LongScan-Windows** artifact. Unzip it and open `LongScan.exe`. A GitHub account may be needed to download workflow artifacts. The initial executable is unsigned; use builds from this repository or inspect/build the source yourself.
+Download **LongScan-Windows.zip** from the [latest GitHub release](https://github.com/geeameal/LongScan/releases/latest). Extract the ZIP and open `LongScan.exe`. If a release is still being built, check [Actions](https://github.com/geeameal/LongScan/actions) for the latest successful Windows artifact (GitHub sign-in may be required for artifacts). The executable is unsigned; use builds from this repository or inspect/build the source yourself.
 
 Alternatively, install Python 3.11 (64-bit), download/clone this repo, then double-click `start.bat`. Or run:
 
@@ -37,7 +49,7 @@ Follow the [complete illustrated user guide](docs/USER_GUIDE.md) for installatio
 
 ![Workspace guide with the main LongScan controls](docs/images/workspace-guide.png)
 
-1. Click **Discover scanners** and select your scanner. Use 300 DPI as a starting point.
+1. Click **Discover scanners** and select your scanner. Use 300 DPI as a starting point. If necessary try **Find more (NAPS2)**, or import scans from another scanner utility.
 2. Select your output paper size, e.g. **Long bond (8.5 x 13 in)**.
 3. Scan **Top** with the top edge inside the glass; slide the same sheet to capture **Bottom**, keeping ample overlap and the same DPI.
 
@@ -66,7 +78,7 @@ Click **Import PDF** above the PDF page list, choose an existing PDF, then scan 
 
 ## Reporting scanner compatibility
 
-Please open an issue with your scanner make/model, Windows version, connection type (USB/Wi-Fi), installed driver, DPI, whether WIA/eSCL discovery works, and whether scan/stitch succeed. Include error messages, but **do not upload personal documents, ID scans, IP addresses, or credentials**.
+Please open an issue with your scanner make/model, Windows version, connection type (USB/Wi-Fi), installed driver, DPI, whether WIA/eSCL/NAPS2 discovery works, and whether scan/stitch succeed. Include error messages, but **do not upload personal documents, ID scans, IP addresses, or credentials**.
 
 ## Development
 
@@ -78,6 +90,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name LongScan -
 
 - `longscan/core.py`: image registration, stitching, PDF import and export
 - `longscan/scanners.py`: WIA and experimental eSCL adapters
+- `longscan/naps2.py`: optional NAPS2 CLI adapter, including TWAIN
 - `longscan/app.py`: Tkinter desktop UI
 - `tests/`: synthetic algorithm and mocked-provider tests
 

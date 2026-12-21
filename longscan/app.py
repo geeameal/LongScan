@@ -8,7 +8,7 @@ from tkinter import ttk, filedialog, messagebox
 from PIL import Image, ImageTk
 
 from . import __version__
-from . import core, scanners
+from . import core, scanners, naps2
 
 BG="#eef2f7"
 NAVY="#152940"
@@ -32,6 +32,9 @@ class LongScanApp:
         self.dpi=tk.StringVar(value="300")
         self.device=tk.StringVar()
         self.address=tk.StringVar()
+        self.bridge_console=None
+        self.bridge_driver=tk.StringVar(value="TWAIN")
+        self.bridge_area=tk.StringVar(value="8.5 × 11.7 in")
         self.dx=tk.StringVar(value="0"); self.dy=tk.StringVar(value="0")
         self.mode=tk.StringVar(value="Clean document")
         self.status=tk.StringVar(value="Ready. Select a scanner or import two overlapping scans.")
@@ -98,7 +101,13 @@ class LongScanApp:
         row=ttk.Frame(panel,style="Panel.TFrame");row.pack(fill="x",pady=(5,0))
         ttk.Entry(row,textvariable=self.address,width=19).pack(side="left",fill="x",expand=True)
         ttk.Button(row,text="Check local IP",command=self.check_ip).pack(side="left",padx=(5,0))
-        self._label(panel,text="Windows driver (WIA) or eSCL network discovery (beta).").pack(anchor="w",pady=(4,0))
+        self._label(panel,text="WIA or eSCL network discovery. For other drivers, try the optional bridge.").pack(anchor="w",pady=(4,0))
+        bridge=ttk.Frame(panel,style="Panel.TFrame");bridge.pack(fill="x",pady=(8,0))
+        ttk.Button(bridge,text="Find more (NAPS2)",command=self.discover_bridge).pack(side="left")
+        ttk.Combobox(bridge,textvariable=self.bridge_driver,values=tuple(naps2.DRIVERS),width=8,state="readonly").pack(side="left",padx=(6,0))
+        ttk.Label(panel,text="NAPS2 scan area",style="Small.TLabel").pack(anchor="w",pady=(5,0))
+        ttk.Combobox(panel,textvariable=self.bridge_area,values=tuple(naps2.AREAS),state="readonly").pack(fill="x")
+        self._label(panel,text="Optional NAPS2 install; use Top/Bottom Import if your scanner isn't listed.").pack(anchor="w",pady=(4,0))
 
         panel=self._panel(controls,"1. Paper")
         pbox=ttk.Combobox(panel,textvariable=self.paper,values=tuple(core.PAPER)+("Custom",),state="readonly")
@@ -213,10 +222,38 @@ class LongScanApp:
             except Exception as e:notes.append("Network: "+str(e))
             return result,notes
         def done(result):
-            devices,notes=result;self.devices=devices
+            devices,notes=result
+            existing=[d for d in self.devices if d.provider.startswith("NAPS2 ")]
+            self.devices=devices+existing
             self._update_devices()
             self.status.set(f"Found {len(devices)} scanner(s). "+(" ".join(notes) if notes else "Install the vendor scanner driver if your device is missing."))
         self._run("Searching installed drivers and local AirScan advertisements…",task,done)
+
+    def discover_bridge(self):
+        if self.busy:return
+        if not self.bridge_console:
+            self.bridge_console=naps2.find_console()
+        if not self.bridge_console:
+            if not messagebox.askokcancel("Optional scanner bridge",
+                "Install NAPS2 from https://www.naps2.com/ and your scanner's driver. "
+                "If NAPS2 is already installed, click OK to locate NAPS2.Console.exe. "
+                "Cancel to use built-in discovery or import saved scans."):
+                return
+            p=filedialog.askopenfilename(title="Locate installed NAPS2.Console.exe",filetypes=[("NAPS2 console","NAPS2.Console.exe"),("Executables","*.exe")])
+            if not p:return
+            try:self.bridge_console=naps2.validate_console(p)
+            except Exception as exc:messagebox.showerror("Scanner bridge",str(exc));return
+        console,driver=self.bridge_console,self.bridge_driver.get()
+        def done(devices):
+            provider=f"NAPS2 {driver} (beta)"
+            self.devices=[d for d in self.devices if d.provider!=provider]+devices
+            self._update_devices()
+            if devices:
+                self.device_box.current(self.devices.index(devices[0]))
+                self.status.set(f"Found {len(devices)} NAPS2 {driver} device(s). Check flatbed scan area and DPI.")
+            else:
+                self.status.set(f"No NAPS2 {driver} scanners found. Try another driver or import scans.")
+        self._run(f"Searching NAPS2 {driver} drivers…",lambda:naps2.discover(console,driver),done)
 
     def _update_devices(self):
         labels=[str(d) for d in self.devices]
@@ -237,19 +274,26 @@ class LongScanApp:
         self._run("Checking scanner capabilities…",lambda:scanners.check_escl(value),done)
 
     def capture(self,kind):
+        if self.busy:return
         idx=self.device_box.current()
         if idx<0:
             messagebox.showinfo("Select scanner","Discover and select a scanner, or import scanned images.");return
         if not messagebox.askokcancel("Ready to scan",f"Place the {kind.lower()} portion of the document on the flatbed, close the lid gently, and press OK."):
             return
         dev=self.devices[idx];dpi=int(self.dpi.get())
-        self._run(f"Scanning {kind.lower()} portion at requested {dpi} DPI…",lambda:scanners.scan(dev,dpi),lambda im:self._set_scan(kind,im))
+        if dev.provider.startswith("NAPS2 "):
+            console,area=self.bridge_console,self.bridge_area.get()
+            task=lambda:naps2.scan(console,dev,dpi,area)
+        else:
+            task=lambda:scanners.scan(dev,dpi)
+        self._run(f"Scanning {kind.lower()} portion at requested {dpi} DPI…",task,lambda im:self._set_scan(kind,im))
 
     def import_image(self,kind):
         if self.busy:return
-        path=filedialog.askopenfilename(title=f"Import {kind.lower()} scan",filetypes=[("Images","*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp"),("All files","*.*")])
+        path=filedialog.askopenfilename(title=f"Import {kind.lower()} scan",filetypes=[("Scans","*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.pdf"),("Images","*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp"),("Single-page PDF","*.pdf"),("All files","*.*")])
         if path:
-            self._run("Loading scan…",lambda:core.load_image(path),lambda im:self._set_scan(kind,im))
+            dpi=int(self.dpi.get())
+            self._run("Loading scan…",lambda:core.load_capture(path,dpi),lambda im:self._set_scan(kind,im))
 
     def _set_scan(self,kind,image):
         if kind=="Top":

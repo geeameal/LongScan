@@ -56,6 +56,17 @@ class PDFImportTests(unittest.TestCase):
             self.assertEqual(final.pages[0].rotation,90)
             self.assertIn("FIRST PDF PAGE",final.pages[1].extract_text())
 
+    def test_single_page_pdf_capture(self):
+        with tempfile.TemporaryDirectory() as td:
+            directory=Path(td)
+            im=Image.new("RGB",(170,260),"white")
+            single=core.export_pdf([(im,(8.5,13))],directory/"single.pdf")
+            loaded=core.load_capture(single,200)
+            self.assertEqual(loaded.size,(1700,2600))
+            multi=core.export_pdf([(im,(8.5,13))]*2,directory/"multi.pdf")
+            with self.assertRaisesRegex(ValueError,"single-page PDF"):
+                core.load_capture(multi)
+
     def test_encrypted_pdf_is_rejected(self):
         with tempfile.TemporaryDirectory() as td:
             path=Path(td)/"encrypted.pdf"

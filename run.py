@@ -5,7 +5,8 @@ def smoke_test():
     import tempfile
     from pathlib import Path
     from PIL import Image
-    from longscan import core
+    from longscan import core, naps2
+    assert naps2.DRIVERS["TWAIN"] == "twain"
     with tempfile.TemporaryDirectory() as td:
         first = core.export_pdf([(Image.new("RGB",(85,130),"white"), (8.5,13))], Path(td)/"first.pdf")
         pages = core.import_pdf(first)

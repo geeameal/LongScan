@@ -280,6 +280,16 @@ def import_pdf(path):
         doc.close()
 
 
+def load_capture(path, dpi=300):
+    """Load one captured half; render a one-page PDF at the selected scan DPI."""
+    if Path(path).suffix.lower() != ".pdf":
+        return load_image(path)
+    pages = import_pdf(path)
+    if len(pages) != 1:
+        raise ValueError("Top/Bottom capture requires a single-page PDF. Use Import PDF to append a multipage file.")
+    return pages[0][0].preview(dpi=dpi,max_side=9000)
+
+
 def _scan_pdf(image, paper, quality):
     """Build one newly scanned page without cropping, respecting paper size."""
     stream = io.BytesIO()

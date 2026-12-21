@@ -1,13 +1,14 @@
 # LongScan: illustrated user guide
 
-LongScan combines overlapping scans of a single long sheet into a full-page image and exports one or more pages to PDF. This guide describes **LongScan v0.1.2 for Windows**.
+LongScan combines overlapping scans of a single long sheet into a full-page image and exports one or more pages to PDF. This guide describes **LongScan v0.1.3 for Windows**.
 
 ## 1. Download and open
 
-1. Open the repository's [Actions builds](https://github.com/geeameal/LongScan/actions).
-2. Select the latest successful **Build LongScan for Windows** run, checking that it is for v0.1.2 or newer.
-3. Scroll down to **Artifacts** and download **LongScan-Windows**. Sign in to GitHub if required.
-4. Extract the ZIP file, then open **LongScan.exe**. The executable is currently unsigned; use only this repository's build or build from source.
+1. Open [the latest release](https://github.com/geeameal/LongScan/releases/latest).
+2. Download **LongScan-Windows.zip** from the release's Assets.
+3. Extract the ZIP file, then open **LongScan.exe**. The executable is currently unsigned; use only this repository's build or build from source.
+
+If the release is not yet available, open [Actions builds](https://github.com/geeameal/LongScan/actions), select the latest successful Windows build, and download its **LongScan-Windows** artifact. You may need to sign in for an Actions artifact.
 
 Install the manufacturer's Windows **scanner driver** beforehand. A working Wi-Fi printing driver alone does not guarantee scanning support.
 
@@ -15,14 +16,23 @@ Install the manufacturer's Windows **scanner driver** beforehand. A working Wi-F
 
 ![Illustrated workspace showing the scanner selector, capture buttons, alignment, PDF import and export controls](images/workspace-guide.png)
 
-*Illustrated controls, not an exact screenshot. The left panel may need scrolling on smaller screens.*
+*Illustrated core controls, not an exact screenshot. v0.1.3 also includes an optional NAPS2 bridge in the Scanner panel. The left panel may need scrolling on smaller screens.*
 
 1. Turn on your flatbed scanner. Connect via USB or the same local Wi-Fi network as your Windows computer.
 2. Click **Discover scanners**, then choose your device in the dropdown. A Windows-driver device is labeled **[WIA]**.
 3. Set **DPI** to **300** as a practical starting point.
 4. Select the size you want in the PDF under **1. Paper**. For Philippine long bond paper select **Long bond (8.5 x 13 in)**. For US legal paper select **Legal (8.5 x 14 in)**. These are output sizes, not changes to the glass scan area.
 
-**If your scanner is not detected:** confirm that the scanner works in its own manufacturer's scanning utility. You may try **Check local IP** with the scanner's private IP address if it supports eSCL/AirScan (experimental). Otherwise use the manufacturer's application and import the two saved images. This fallback works without direct scanner detection.
+### If your scanner is not detected
+
+First confirm the manufacturer's scanning utility can actually scan. A printing-only driver cannot enable scanning.
+
+- For compatible network scanners, try **Check local IP** with the scanner's private IPv4 address (eSCL/AirScan beta).
+- For additional driver support, install [NAPS2](https://www.naps2.com/) separately from its official website and verify that your scanner works there. In LongScan, select **TWAIN**, **WIA** or **eSCL** in the dropdown beside **Find more (NAPS2)**, then click the button. If prompted, pick the installed `NAPS2.Console.exe` file. Pick a discovered device in LongScan's scanner dropdown.
+- Choose **NAPS2 scan area** based on the real platen dimensions. A4 is 210 × 297 mm; some flatbeds allow 8.5 × 11.7 inches, Letter or Legal instead. Do not request a larger area than the hardware supports. Use the same area, orientation and DPI for both passes.
+- If the bridge doesn't detect or scan from your device, use any scanner software you already have: save the top and bottom portions separately as PNG, JPEG, TIFF, BMP, WebP or individual single-page PDFs, then choose **Import** in the respective Top and Bottom rows. No direct scanner connection is required for this method.
+
+The bridge is optional and experimental. It invokes NAPS2's [documented command-line interface](https://www.naps2.com/doc/command-line) locally and does not bundle or install NAPS2. Some drivers may still require their own software or have different capabilities. The only physically tested model is Epson L3160 over Wi-Fi via WIA (initial release). All other models remain unverified.
 
 ## 3. Scan the top part of a long sheet
 
@@ -38,7 +48,7 @@ Install the manufacturer's Windows **scanner driver** beforehand. A working Wi-F
 2. Keep a large overlap containing identifiable text or lines; do not scan two non-overlapping halves. For a 13-inch sheet and an 11.7-inch scan area, the theoretical overlap is about 10.4 inches.
 3. Click **Scan** beside **Bottom** and wait for it to load. Use the same DPI and scan area as the first pass.
 
-If you used another scanning app, choose **Import** beside Top and Bottom to load the corresponding images. Use **Rotate 90°** to correct the image orientation if necessary.
+If you used another scanning app, choose **Import** beside Top and Bottom to load the corresponding images or single-page PDFs. Single-page PDFs are rendered at the selected DPI for stitching; use the same DPI for both. Choose **Import PDF** in the PDF pages panel instead if you want to append a complete existing document. Use **Rotate 90°** to correct the image orientation if necessary.
 
 ## 5. Align and improve the scan
 
@@ -94,7 +104,8 @@ Imported pages are copied as PDF page objects rather than scanned again or JPEG-
 
 | Problem | What to try |
 | --- | --- |
-| Device does not appear | Install the scanner driver, test the manufacturer's software, then Discover scanners. Use image import if needed. |
+| Device does not appear | Install the scanner driver, test the manufacturer's software, then Discover scanners. Try the optional NAPS2 bridge or import saved scans. |
+| NAPS2 rejects the scan area | Select the true glass area under NAPS2 scan area. Keep both passes identical. |
 | Duplicate or missing lines | Reposition the sheet with more overlap, use the same DPI, rotate if needed, or adjust X/Y and review again. |
 | Uneven brightness or visible seam | Try Clean document; compare with Original and re-scan if content is unclear. |
 | Bottom of a long page missing | Check you used both passes and Add stitched page rather than Add top only. |
