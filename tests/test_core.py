@@ -67,8 +67,34 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(float(pdf.pages[0].mediabox.height),936)
             self.assertEqual(float(pdf.pages[1].mediabox.height),1008)
 
+    def test_clean_document_lifts_uneven_paper_and_preserves_ink(self):
+        import numpy as np
+        w,h=900,1200
+        # Artificial uneven gray/blue cast and one scan seam; no personal data.
+        vals=np.tile(np.linspace(190,238,w,dtype=np.float32),(h,1))
+        vals[h//2:]-=10
+        rgb=np.stack([vals-4,vals,vals+4],axis=2).astype(np.uint8)
+        raw=Image.fromarray(rgb)
+        d=ImageDraw.Draw(raw)
+        d.line((70,300,830,300),fill=(68,68,68),width=4)
+        d.line((90,660,700,660),fill=(30,58,145),width=3)
+        d.rectangle((670,750,850,1020),fill=(156,55,46))
+        d.ellipse((710,790,810,930),fill=(186,147,109))
+        clean=core.enhance(raw,"Clean document")
+        a=np.asarray(clean)
+        before=np.asarray(raw)
+        self.assertGreater(a[100,100].mean(),245)
+        self.assertGreater(a[1130,100].mean(),235)
+        self.assertLess(a[300,400].mean(),before[300,400].mean())
+        blue=a[660,300].astype(int)
+        self.assertGreater(blue[2]-blue[0],75)
+        # Large colored photo region stays close to original values.
+        self.assertLess(np.abs(a[860,760].astype(int)-before[860,760]).mean(),15)
+        self.assertEqual(clean.size,raw.size)
+        self.assertEqual(core.enhance(raw,"Original").tobytes(),raw.tobytes())
+
     def test_enhancement(self):
-        for mode in ("Original","Clean document","Black and white","Grayscale"):
+        for mode in ("Original","Clean document","Gentle contrast","Black and white","Grayscale"):
             self.assertEqual(core.enhance(self.doc,mode).size,self.doc.size)
 
 if __name__=="__main__":

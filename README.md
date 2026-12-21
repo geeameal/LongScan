@@ -4,13 +4,13 @@
 
 LongScan is a free, software-only Windows desktop app designed for stitching two overlapping flatbed scans into a complete long-format document. It was conceived for users of A4 scanners who need to scan Philippine long bond paper (8.5 × 13 inches), US legal (8.5 × 14 inches), and other formats without buying new hardware.
 
-## v0.1.0 – first experimental build
+## v0.1.1 – improved document enhancement
 
 - Local Windows Image Acquisition (WIA) scanner detection and scanning, using your installed vendor scanner driver.
 - Local eSCL/AirScan discovery via mDNS and manual private IPv4 address checks (experimental). No broad network port sweep.
 - Import JPEG, PNG, TIFF, BMP or WebP images from any scanner or scanning app.
 - Two-pass image alignment using overlapping text and line patterns; automatic matching plus manual X/Y pixel offsets.
-- Rotation, color-preserving contrast enhancement, grayscale, and black-and-white options.
+- Rotation, default locally corrected Clean document filter, Gentle contrast, original color, grayscale, and black-and-white options.
 - Full-resolution review, page ordering, and multipage PDF export with standard or custom paper sizes.
 - Local processing: no account, telemetry, or cloud upload.
 
@@ -37,7 +37,7 @@ If your printer is connected via Wi-Fi, install the manufacturer's **scanner dri
 3. Place the upper part of the physical sheet against the scanner guide. Scan **Top** or import the image.
 4. Slide the paper so the bottom edge is on the glass, keeping its orientation and a large overlapping section. Scan **Bottom** at the same resolution/scan area (or import the image).
 5. Choose **Auto-align scans**. Verify that text, lines, signatures, and stamps crossing the overlap have neither disappeared nor been duplicated. If uncertain, adjust X/Y pixel offsets and select **Update preview**. Double-click the preview to examine it at full resolution. Rotate either scan if needed.
-6. Choose the desired enhancement. For signed or stamped official documents, use Original or modest color-preserving enhancement. Always compare against the original document.
+6. Choose the desired enhancement. Clean document corrects uneven paper lighting and increases text contrast, with soft protection for colored ink and photographic areas. Original gives unaltered pixels; Gentle contrast offers the previous modest global contrast. For signed or stamped official documents, always compare against the original document and use Original if faint marks become unclear.
 7. Add the reviewed page. Repeat for the rest of your document, then reorder and export the PDF.
 
 For example, two scans of a 13-inch sheet using an 11.7-inch scanner may share approximately 10.4 inches of content. Aligning the overlap is essential. Do not use aggressive panorama blending for official documents.

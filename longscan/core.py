@@ -141,15 +141,78 @@ def stitch(top, bottom, dx, dy):
         result.paste(b.crop((0,seam,b.width,b.height)),(dx-xmin,dy+seam))
     return result
 
+def _document_color(image):
+    """Flatten uneven paper illumination and improve legibility.
+
+    The correction is estimated at reduced resolution and applied to the
+    original-resolution pixels. Dense photographic regions and colored ink
+    are protected with soft masks; no text or pixels are synthesized.
+    """
+    rgb = np.asarray(image.convert("RGB"))
+    h, w = rgb.shape[:2]
+    factor = min(1., 1050 / max(h, w))
+    sw, sh = max(1, round(w*factor)), max(1, round(h*factor))
+    small = cv2.resize(rgb, (sw, sh), interpolation=cv2.INTER_AREA)
+    gray = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
+    # Estimate local paper brightness from surrounding light areas, not text.
+    # Closing restores light values under letters and form lines.
+    k = max(9, round(min(sw, sh)*.045))
+    k += 1-k%2
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT,(k,k))
+    background = cv2.morphologyEx(gray,cv2.MORPH_CLOSE,kernel)
+    background = cv2.GaussianBlur(background,(0,0),max(2.,k*.28))
+    # Detect dense colored/dark areas (e.g. ID photo or tinted table header).
+    # A small stamp/text stroke won't occupy enough of the local window.
+    sat = small.max(2).astype(np.int16)-small.min(2).astype(np.int16)
+    darkness = background.astype(np.int16)-gray.astype(np.int16)
+    occupancy = ((sat > 26) | (darkness > 33) | (gray < 95)).astype(np.float32)
+    density = cv2.blur(occupancy,(k,k))
+    protected = np.clip((density-.28)/.44,0,1)
+    protected = cv2.GaussianBlur(protected,(0,0),max(1.,k*.15))
+    protection = cv2.resize(np.uint8(protected*255),(w,h),interpolation=cv2.INTER_LINEAR)
+    bg = cv2.resize(background,(w,h),interpolation=cv2.INTER_LINEAR)
+
+    # Process row strips to keep memory use predictable at high scan DPI.
+    output = np.empty_like(rgb)
+    for start in range(0,h,256):
+        end=min(h,start+256)
+        pix=rgb[start:end].astype(np.float32)
+        luminance=cv2.cvtColor(pix,cv2.COLOR_RGB2GRAY)
+        local_bg=bg[start:end].astype(np.float32)
+        # Lift only by a bounded amount so very dark content is not mistaken
+        # for paper. A tone curve deepens dark strokes without thresholding.
+        gain=np.clip(249./np.maximum(local_bg,175.),1.,1.39)
+        normalized=np.clip((luminance*gain-8.)/(246.-8.),0.,1.)
+        target=255.*np.power(normalized,1.42)
+        # Gently whiten neutral near-paper pixels; no binary background mask.
+        saturation=pix.max(axis=2)-pix.min(axis=2)
+        near_paper=np.clip((luminance-local_bg+25.)/25.,0.,1.)
+        neutral=1.-np.clip((saturation-10.)/30.,0.,1.)
+        target=target+(255.-target)*near_paper*neutral*.9
+        # Luminance adjustment preserves colored ink hue. When lightening,
+        # blend towards white; when darkening, scale channels uniformly.
+        brighter=np.clip((target-luminance)/np.maximum(255.-luminance,1.),0.,1.)
+        darken=np.clip(target/np.maximum(luminance,1.),0.,1.)
+        adjusted=pix*darken[:,:,None]+(255.-pix)*brighter[:,:,None]
+        # Keep substantial colored regions close to original colors/tones.
+        sat_guard=np.clip((saturation-30.)/60.,0.,1.)*.55
+        photo_guard=protection[start:end].astype(np.float32)/255.*.94
+        guard=np.maximum(sat_guard,photo_guard)[:,:,None]
+        corrected=adjusted*(1.-guard)+pix*guard
+        output[start:end]=np.clip(corrected+.5,0,255).astype(np.uint8)
+    return Image.fromarray(output)
+
+
 def enhance(image, mode):
     im = image.convert("RGB")
     if mode == "Original":
         return im
     if mode == "Grayscale":
         return im.convert("L").convert("RGB")
-    if mode == "Clean document":
-        # Modest global contrast only. Color signatures are preserved.
+    if mode == "Gentle contrast":
         return ImageOps.autocontrast(im, cutoff=.35)
+    if mode == "Clean document":
+        return _document_color(im)
     if mode == "Black and white":
         gray = np.array(im.convert("L"))
         out = cv2.adaptiveThreshold(gray,255,cv2.ADAPTIVE_THRESH_GAUSSIAN_C,cv2.THRESH_BINARY,35,15)
