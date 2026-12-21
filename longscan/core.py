@@ -2,10 +2,14 @@
 from dataclasses import dataclass
 from pathlib import Path
 import io
+import os
+import tempfile
 
 import cv2
 import numpy as np
 from PIL import Image, ImageOps, ImageEnhance
+from pypdf import PdfReader, PdfWriter
+import pypdfium2 as pdfium
 from reportlab.pdfgen import canvas
 from reportlab.lib.utils import ImageReader
 
@@ -219,24 +223,110 @@ def enhance(image, mode):
         return Image.fromarray(out).convert("RGB")
     raise ValueError("Unknown enhancement.")
 
+@dataclass(frozen=True, eq=False)
+class ImportedPDFPage:
+    """Reference to an immutable source PDF snapshot and a zero-based page."""
+    data: bytes
+    index: int
+    source_name: str
+    paper: tuple
+
+    def preview(self, dpi=200, max_side=3200):
+        """Render for review only; original PDF page objects are used at export."""
+        doc = pdfium.PdfDocument(self.data)
+        try:
+            page = doc[self.index]
+            try:
+                w, h = page.get_size()
+                scale = min(dpi / 72, max_side / max(w, h))
+                bitmap = page.render(scale=scale, fill_color=(255,255,255,255))
+                try:
+                    return bitmap.to_pil().convert("RGB").copy()
+                finally:
+                    bitmap.close()
+            finally:
+                page.close()
+        finally:
+            doc.close()
+
+
+def import_pdf(path):
+    """Read a PDF once and append references to its pages without re-encoding."""
+    path = Path(path)
+    data = path.read_bytes()
+    reader = PdfReader(io.BytesIO(data))
+    if reader.is_encrypted:
+        raise ValueError("Password-protected PDFs are not supported. Import an unlocked copy.")
+    n = len(reader.pages)
+    if not n:
+        raise ValueError("This PDF has no pages.")
+    doc = pdfium.PdfDocument(data)
+    try:
+        if len(doc) != n:
+            raise ValueError("PDF page count could not be verified.")
+        pages = []
+        for i in range(n):
+            page = doc[i]
+            try:
+                w, h = page.get_size()
+                if w <= 0 or h <= 0:
+                    raise ValueError(f"Invalid dimensions on PDF page {i+1}.")
+                paper = (w / 72, h / 72)
+                pages.append((ImportedPDFPage(data, i, path.name, paper), paper))
+            finally:
+                page.close()
+        return pages
+    finally:
+        doc.close()
+
+
+def _scan_pdf(image, paper, quality):
+    """Build one newly scanned page without cropping, respecting paper size."""
+    stream = io.BytesIO()
+    w, h = paper[0]*72, paper[1]*72
+    pdf = canvas.Canvas(stream, pagesize=(w,h), pageCompression=1)
+    im = image.convert("RGB")
+    s = min(w/im.width,h/im.height)
+    buf = io.BytesIO()
+    im.save(buf,format="JPEG",quality=quality,subsampling=0,optimize=True)
+    buf.seek(0)
+    pdf.drawImage(ImageReader(buf),(w-im.width*s)/2,(h-im.height*s)/2,im.width*s,im.height*s)
+    pdf.showPage()
+    pdf.save()
+    stream.seek(0)
+    return stream
+
+
 def export_pdf(pages, path, quality=92):
-    """Pages are (PIL image, (width inches,height inches)). Fit without cropping."""
+    """Export queued scans and original PDF pages in their selected order.
+
+    Imported page objects are copied, not rendered or recompressed. This is a
+    new PDF, not an incremental update of the original signed document.
+    """
     if not pages:
         raise ValueError("Add at least one reviewed page first.")
     dest = Path(path)
     if dest.suffix.lower() != ".pdf":
         dest = dest.with_suffix(".pdf")
-    pdf = canvas.Canvas(str(dest), pageCompression=1)
-    pdf.setTitle("LongScan document")
+    writer = PdfWriter()
+    writer.add_metadata({"/Title": "LongScan document"})
+    sources = {}
     for image, paper in pages:
-        w,h = paper[0]*72,paper[1]*72
-        pdf.setPageSize((w,h))
-        im = image.convert("RGB")
-        s = min(w/im.width,h/im.height)
-        buf = io.BytesIO()
-        im.save(buf,format="JPEG",quality=quality,subsampling=0,optimize=True)
-        buf.seek(0)
-        pdf.drawImage(ImageReader(buf),(w-im.width*s)/2,(h-im.height*s)/2,im.width*s,im.height*s)
-        pdf.showPage()
-    pdf.save()
+        if isinstance(image, ImportedPDFPage):
+            key = id(image.data)
+            if key not in sources:
+                sources[key] = PdfReader(io.BytesIO(image.data))
+            writer.add_page(sources[key].pages[image.index])
+        else:
+            reader = PdfReader(_scan_pdf(image, paper, quality))
+            writer.add_page(reader.pages[0])
+    # Write atomically so a failed export cannot truncate an existing PDF.
+    fd, tmp = tempfile.mkstemp(prefix=".longscan-", suffix=".pdf", dir=dest.parent)
+    try:
+        with os.fdopen(fd, "wb") as out:
+            writer.write(out)
+        os.replace(tmp, dest)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
     return dest

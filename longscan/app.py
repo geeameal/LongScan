@@ -147,9 +147,16 @@ class LongScanApp:
         self.canvas.bind("<Double-Button-1>",lambda e:self.full_preview())
 
         page_panel=ttk.Frame(right,style="Panel.TFrame",padding=10);page_panel.pack(fill="x",pady=(8,0))
-        ttk.Label(page_panel,text="PDF pages",style="Heading.TLabel").pack(anchor="w")
-        self.page_list=tk.Listbox(page_panel,height=3,selectmode="browse",font=("Segoe UI",10),exportselection=False,bg="white",fg=NAVY,highlightthickness=1,highlightbackground="#cbd5e1")
-        self.page_list.pack(fill="x",pady=5)
+        page_heading=ttk.Frame(page_panel,style="Panel.TFrame");page_heading.pack(fill="x")
+        self.page_count=tk.StringVar(value="PDF pages (0)")
+        ttk.Label(page_heading,textvariable=self.page_count,style="Heading.TLabel").pack(side="left")
+        ttk.Button(page_heading,text="Import PDF",command=self.open_pdf).pack(side="right")
+        queue_frame=ttk.Frame(page_panel,style="Panel.TFrame");queue_frame.pack(fill="x",pady=5)
+        self.page_list=tk.Listbox(queue_frame,height=4,selectmode="browse",font=("Segoe UI",10),exportselection=False,bg="white",fg=NAVY,highlightthickness=1,highlightbackground="#cbd5e1")
+        page_scroll=ttk.Scrollbar(queue_frame,orient="vertical",command=self.page_list.yview)
+        self.page_list.configure(yscrollcommand=page_scroll.set)
+        page_scroll.pack(side="right",fill="y")
+        self.page_list.pack(side="left",fill="x",expand=True)
         self.page_list.bind("<<ListboxSelect>>",self.select_page)
         row=ttk.Frame(page_panel,style="Panel.TFrame");row.pack(fill="x")
         ttk.Button(row,text="Move up",command=lambda:self.move_page(-1)).pack(side="left")
@@ -309,8 +316,8 @@ class LongScanApp:
         if not messagebox.askyesno("Review page",warning+"Have you checked the whole preview, including the join, for duplicated or missing text?"):
             return
         self.pages.append((self.current.copy(),self.render_token[5]))
-        self._refresh_pages()
-        self.clear_scans()
+        self._refresh_pages(len(self.pages)-1)
+        self.clear_scans();self.select_page()
         self.status.set(f"Page {len(self.pages)} added. Load the next document or export PDF.")
 
     def add_single(self):
@@ -321,7 +328,7 @@ class LongScanApp:
         if not messagebox.askyesno("Single scan","Does the upper scan contain the entire document, with no missing bottom portion?"):
             return
         self.pages.append((core.enhance(self.top,self.mode.get()),paper))
-        self._refresh_pages();self.clear_scans()
+        self._refresh_pages(len(self.pages)-1);self.clear_scans();self.select_page()
         self.status.set(f"Single scan added as page {len(self.pages)}.")
 
     def clear_scans(self):
@@ -354,10 +361,24 @@ class LongScanApp:
         ca.bind("<ButtonPress-1>",lambda e:ca.scan_mark(e.x,e.y))
         ca.bind("<B1-Motion>",lambda e:ca.scan_dragto(e.x,e.y,gain=1))
 
+    def open_pdf(self):
+        if self.busy:return
+        path=filedialog.askopenfilename(title="Import existing PDF",filetypes=[("PDF document","*.pdf")])
+        if not path:return
+        def done(pages):
+            start=len(self.pages)
+            self.pages.extend(pages)
+            self._refresh_pages(start)
+            self.select_page()
+            self.status.set(f"Imported {len(pages)} PDF page(s). Scan more pages or export a new PDF.")
+        self._run("Reading existing PDF pages locally…",lambda:core.import_pdf(path),done)
+
     def _refresh_pages(self,selection=None):
+        self.page_count.set(f"PDF pages ({len(self.pages)})")
         self.page_list.delete(0,"end")
         for i,(im,paper) in enumerate(self.pages,1):
-            self.page_list.insert("end",f"Page {i}   ·   {paper[0]:.3g} × {paper[1]:.3g} in   ·   {im.width} × {im.height} px")
+            detail=f"Imported PDF · source page {im.index+1}" if isinstance(im,core.ImportedPDFPage) else f"{im.width} × {im.height} px"
+            self.page_list.insert("end",f"Page {i}   ·   {paper[0]:.3g} × {paper[1]:.3g} in   ·   {detail}")
         if selection is not None and 0<=selection<len(self.pages):
             self.page_list.selection_set(selection);self.page_list.see(selection)
 
@@ -366,12 +387,22 @@ class LongScanApp:
     def select_page(self,event=None):
         i=self._selected()
         if i is not None:
-            self.preview_image=self.pages[i][0];self.preview_label.set(f"Saved page {i+1}");self._show_preview()
+            item=self.pages[i][0]
+            try:
+                image=item.preview() if isinstance(item,core.ImportedPDFPage) else item
+            except Exception as exc:
+                self.preview_image=None;self.preview_label.set("Preview unavailable");self._show_preview()
+                messagebox.showerror("PDF preview",str(exc));return
+            self.preview_image=image
+            self.preview_label.set(f"{'Imported' if isinstance(item,core.ImportedPDFPage) else 'Saved'} page {i+1}")
+            self._show_preview()
     def move_page(self,direction):
+        if self.busy:return
         i=self._selected()
         if i is not None and 0<=i+direction<len(self.pages):
-            self.pages[i],self.pages[i+direction]=self.pages[i+direction],self.pages[i];self._refresh_pages(i+direction)
+            self.pages[i],self.pages[i+direction]=self.pages[i+direction],self.pages[i];self._refresh_pages(i+direction);self.select_page()
     def remove_page(self):
+        if self.busy:return
         i=self._selected()
         if i is not None and messagebox.askyesno("Remove page",f"Remove page {i+1} from the PDF queue?"):
             del self.pages[i];self._refresh_pages();self.preview_image=None;self.preview_label.set("No page selected");self._show_preview()

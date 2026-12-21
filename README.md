@@ -4,17 +4,18 @@
 
 LongScan is a free, software-only Windows desktop app designed for stitching two overlapping flatbed scans into a complete long-format document. It was conceived for users of A4 scanners who need to scan Philippine long bond paper (8.5 × 13 inches), US legal (8.5 × 14 inches), and other formats without buying new hardware.
 
-## v0.1.1 – improved document enhancement
+## v0.1.2 – import and append existing PDFs
 
 - Local Windows Image Acquisition (WIA) scanner detection and scanning, using your installed vendor scanner driver.
 - Local eSCL/AirScan discovery via mDNS and manual private IPv4 address checks (experimental). No broad network port sweep.
 - Import JPEG, PNG, TIFF, BMP or WebP images from any scanner or scanning app.
 - Two-pass image alignment using overlapping text and line patterns; automatic matching plus manual X/Y pixel offsets.
 - Rotation, default locally corrected Clean document filter, Gentle contrast, original color, grayscale, and black-and-white options.
-- Full-resolution review, page ordering, and multipage PDF export with standard or custom paper sizes.
+- Review, page ordering, and multipage PDF export with standard or custom paper sizes.
+- Import an existing PDF, append more scans or PDFs, and export a new combined document without recompressing imported pages.
 - Local processing: no account, telemetry, or cloud upload.
 
-**Compatibility is not yet certified on any physical scanner.** Epson Wi-Fi is the initial hardware test target. WIA relies on a compatible Windows scanner driver and may work with Epson, Brother, Canon, HP and others, but specific devices, driver settings, and network protocols differ. eSCL is an experimental alternative, not the same as the proprietary Epson Scan protocol. If your scanner is not found or its driver rejects a scan, use the manufacturer's software to save two images and import them. TWAIN and direct vendor-specific protocol support are planned. This software cannot enlarge a scanner's physical sensor.
+**Initial hardware test: Epson L3160 Series over Wi-Fi using WIA.** Scanner discovery, capture and two-pass alignment worked in the initial field test; broader device compatibility is not yet certified. WIA relies on a compatible Windows scanner driver and may work with Epson, Brother, Canon, HP and others, but specific devices, driver settings, and network protocols differ. eSCL is an experimental alternative, not the same as the proprietary Epson Scan protocol. If your scanner is not found or its driver rejects a scan, use the manufacturer's software to save two images and import them. TWAIN and direct vendor-specific protocol support are planned. This software cannot enlarge a scanner's physical sensor.
 
 ## Download / run
 
@@ -30,25 +31,38 @@ py -3.11 -m venv .venv
 
 If your printer is connected via Wi-Fi, install the manufacturer's **scanner driver**, not just the printing driver. Confirm scanning works in Windows Scan or the manufacturer's scanning utility before testing LongScan.
 
-## How to use
+## Illustrated quick start
 
-1. Open LongScan. Discover installed scanners and LAN AirScan advertisements, or enter your scanner's local IP address to check for eSCL support. Select 300 DPI (recommended).
-2. Select the target paper size. Choose custom dimensions if necessary.
-3. Place the upper part of the physical sheet against the scanner guide. Scan **Top** or import the image.
-4. Slide the paper so the bottom edge is on the glass, keeping its orientation and a large overlapping section. Scan **Bottom** at the same resolution/scan area (or import the image).
-5. Choose **Auto-align scans**. Verify that text, lines, signatures, and stamps crossing the overlap have neither disappeared nor been duplicated. If uncertain, adjust X/Y pixel offsets and select **Update preview**. Double-click the preview to examine it at full resolution. Rotate either scan if needed.
-6. Choose the desired enhancement. Clean document corrects uneven paper lighting and increases text contrast, with soft protection for colored ink and photographic areas. Original gives unaltered pixels; Gentle contrast offers the previous modest global contrast. For signed or stamped official documents, always compare against the original document and use Original if faint marks become unclear.
-7. Add the reviewed page. Repeat for the rest of your document, then reorder and export the PDF.
+Follow the [complete illustrated user guide](docs/USER_GUIDE.md) for installation, scanner connection, paper positions, alignment, PDF export, reopening existing PDFs and troubleshooting.
 
-For example, two scans of a 13-inch sheet using an 11.7-inch scanner may share approximately 10.4 inches of content. Aligning the overlap is essential. Do not use aggressive panorama blending for official documents.
+![Workspace guide with the main LongScan controls](docs/images/workspace-guide.png)
+
+1. Click **Discover scanners** and select your scanner. Use 300 DPI as a starting point.
+2. Select your output paper size, e.g. **Long bond (8.5 x 13 in)**.
+3. Scan **Top** with the top edge inside the glass; slide the same sheet to capture **Bottom**, keeping ample overlap and the same DPI.
+
+![How to slide a long sheet between the two flatbed scans](docs/images/two-pass-placement.png)
+
+4. Click **Auto-align scans**. Inspect the join and every mark, adjust X/Y if necessary and choose **Update preview**.
+5. Select **Clean document** or another filter, click **Update preview**, and review the result. Use Original if enhancement removes or obscures faint content.
+
+![Before and after of the actual Clean document filter on a synthetic sample](docs/images/enhancement-comparison.jpg)
+
+6. Click **Add stitched page** to put the reviewed page in the queue. Repeat for every sheet. For a whole page that fits the glass, use **Top** and **Add top only**.
+7. Confirm the queue count, reorder if needed and click **Export PDF** once to save all queued pages.
+
+### Add new pages to an existing PDF
+
+Click **Import PDF** above the PDF page list, choose an existing PDF, then scan and add more sheets (or import another PDF). Reorder pages if needed and click **Export PDF**, preferably saving under a new filename. For example, four imported pages plus two newly scanned pages become one six-page PDF. Imported pages are copied without rendering or JPEG recompression; any existing selectable text and page rotations are retained. Password-protected files require an unlocked copy. The export is a new PDF and does not preserve digital signatures or guarantee document-wide features such as bookmarks or interactive forms.
 
 ### Current limitations
 
 - Two scans per long page. Documents requiring three or more passes are not supported yet.
 - The auto-alignment algorithm estimates translation, not arbitrary perspective or large skew. Keep the paper flat and straight, and use the same resolution. Blank or repetitive forms may need manual adjustment.
 - A local eSCL IP check only works if the scanner actually exposes eSCL; some printers use other Wi-Fi protocols. HTTPS devices require a trusted certificate. USB and proprietary Wi-Fi devices may instead need their WIA driver.
-- Output PDFs contain scanned images, not searchable OCR text; no digital signature or certification is created.
-- Physical device compatibility and Windows executable runtime will need field testing. Automated tests use synthetic non-personal documents and mock network responses.
+- Newly scanned pages are images, not OCR-searchable text. Imported PDF pages retain their existing text; no digital signature or certification is created.
+- The page queue is held in memory. Export before closing LongScan.
+- Broader scanner compatibility and the newest Windows executable need field testing. Automated tests use synthetic non-personal documents and mock network responses.
 
 ## Reporting scanner compatibility
 
@@ -59,10 +73,10 @@ Please open an issue with your scanner make/model, Windows version, connection t
 ```powershell
 python -m pip install -r requirements-dev.txt
 python -m unittest discover -s tests -v
-python -m PyInstaller --noconfirm --clean --onefile --windowed --name LongScan --hidden-import=win32com.client --hidden-import=pythoncom --hidden-import=pywintypes --collect-all=cv2 run.py
+python -m PyInstaller --noconfirm --clean --onefile --windowed --name LongScan --hidden-import=win32com.client --hidden-import=pythoncom --hidden-import=pywintypes --collect-all=cv2 --collect-all=pypdfium2 --collect-all=pypdfium2_raw run.py
 ```
 
-- `longscan/core.py`: image registration, stitching and PDF export
+- `longscan/core.py`: image registration, stitching, PDF import and export
 - `longscan/scanners.py`: WIA and experimental eSCL adapters
 - `longscan/app.py`: Tkinter desktop UI
 - `tests/`: synthetic algorithm and mocked-provider tests

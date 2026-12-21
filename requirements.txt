@@ -2,5 +2,7 @@ numpy>=1.26,<3
 opencv-python-headless>=4.9,<6
 Pillow>=10,<14
 reportlab>=4,<5
+pypdf>=5,<8
+pypdfium2>=4.30,<6
 zeroconf>=0.132,<1
 pywin32>=306; sys_platform == "win32"
