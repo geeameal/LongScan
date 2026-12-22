@@ -7,7 +7,7 @@ def smoke_test():
     import importlib.util
     from pathlib import Path
     from PIL import Image
-    from longscan import core, naps2, app
+    from longscan import core, naps2, app, updates
     # Initialize the bundled image codecs and exercise encoding/decoding.
     Image.init()
     for module in ("PIL._avif", "PIL._webp"):
@@ -22,6 +22,7 @@ def smoke_test():
             assert loaded.size == (85, 130)
 
     assert naps2.DRIVERS["TWAIN"] == "twain"
+    assert updates.version_key("0.1.10") > updates.version_key("0.1.9")
     with tempfile.TemporaryDirectory() as td:
         first = core.export_pdf([(Image.new("RGB",(85,130),"white"), (8.5,13))], Path(td)/"first.pdf")
         pages = core.import_pdf(first)
@@ -33,9 +34,21 @@ def smoke_test():
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--self-test":
         try:
+            if "--expected-version" in sys.argv:
+                from longscan import __version__
+                if sys.argv[sys.argv.index("--expected-version")+1] != __version__:
+                    raise RuntimeError("Unexpected LongScan version")
             smoke_test()
         except Exception:
             sys.exit(1)
     else:
+        from longscan import __version__, updates
+        if updates.portable_available() and "--ignore-managed" not in sys.argv:
+            try:
+                if updates.redirect_if_needed(__version__,sys.executable,updates.data_root()):
+                    sys.exit(0)
+            except Exception:
+                # Update-state problems must never stop offline scanning.
+                pass
         from longscan.app import main
         main()

@@ -1,6 +1,8 @@
 """LongScan desktop user interface."""
 from pathlib import Path
 import queue
+import sys
+import time
 import threading
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
@@ -8,7 +10,7 @@ from tkinter import ttk, filedialog, messagebox
 from PIL import Image, ImageTk
 
 from . import __version__
-from . import core, scanners, naps2
+from . import core, scanners, naps2, updates
 
 BG="#eef2f7"
 NAVY="#152940"
@@ -42,10 +44,179 @@ class LongScanApp:
         self.top_status=tk.StringVar(value="Not loaded")
         self.bottom_status=tk.StringVar(value="Not loaded")
         self.preview_label=tk.StringVar(value="No page loaded")
+        self.update_root=None
+        self.update_results=queue.Queue()
+        self.update_check_running=False
+        self.pending_update=None
+        self.auto_update=tk.BooleanVar(value=True)
+        if updates.portable_available():
+            try:
+                self.update_root=updates.data_root()
+                self.auto_update.set(updates.settings(self.update_root).get("auto_check", True) is not False)
+            except Exception:
+                self.update_root=None
         self._configure_style()
         self._build()
+        self._build_update_menu()
+        self.root.protocol("WM_DELETE_WINDOW", self._close_window)
+        self.root.after(200,self._poll_updates)
+        self.root.after(3000,self._auto_update_check)
         self.root.after(100,self._poll)
         self.root.after(250,self.refresh)
+
+    def _close_window(self):
+        if getattr(self,"update_installing",False):
+            messagebox.showinfo("Update in progress","Keep LongScan open while the new version is verified.",parent=self.root)
+            return
+        self.root.destroy()
+
+    def _build_update_menu(self):
+        bar=tk.Menu(self.root)
+        menu=tk.Menu(bar,tearoff=False)
+        bar.add_cascade(label="Updates",menu=menu)
+        menu.add_command(label="Check for updates",command=self._check_updates)
+        menu.add_checkbutton(label="Check automatically (daily)",variable=self.auto_update,
+                             command=self._set_auto_update)
+        menu.add_separator()
+        menu.add_command(label="Roll back to previous version",command=self._rollback_update)
+        menu.add_command(label="Update information",command=self._update_info)
+        self.root.configure(menu=bar)
+        if self.update_root is None or updates.policy().mode=="disabled":
+            for index in (0,1,3):menu.entryconfigure(index,state="disabled")
+        elif updates.policy().mode=="manual":
+            menu.entryconfigure(1,state="disabled")
+
+    def _update_info(self):
+        rules=updates.policy()
+        policy_description={"notify":"Automatic daily checks are available; installation always requires confirmation.",
+                            "manual":"Administrator policy: manual checks only.",
+                            "disabled":"Administrator policy: self-updates disabled."}[rules.mode]
+        info=f"LongScan {__version__}\n\n{policy_description}"
+        if rules.max_version:
+            info+=f"\nApproved through version {rules.max_version}."
+        info+="\n\nUpdates use the official GitHub Releases, a checked SHA-256 manifest, and a launch self-test. Releases are not yet publisher-signed."
+        if self.update_root is None:
+            info+="\n\nIn-app updates are available in the official portable Windows release when running as a standard (non-elevated) user."
+        else:
+            info+=f"\n\nManaged versions: {self.update_root / 'versions'}"
+        messagebox.showinfo("LongScan updates",info,parent=self.root)
+
+    def _set_auto_update(self):
+        if self.update_root is None or updates.policy().mode!="notify":return
+        try:
+            updates.update_settings(self.update_root,auto_check=bool(self.auto_update.get()))
+        except Exception as exc:
+            messagebox.showerror("Update settings",str(exc),parent=self.root)
+
+    def _auto_update_check(self):
+        self.root.after(3600000,self._auto_update_check)
+        if self.update_root is not None and self.auto_update.get():
+            try:
+                if updates.auto_due(self.update_root):
+                    self._check_updates(automatic=True)
+            except Exception:
+                pass
+
+    def _check_updates(self,automatic=False):
+        if self.update_root is None:
+            if not automatic:messagebox.showinfo("Updates","Use a portable Windows release to install updates.",parent=self.root)
+            return
+        rules=updates.policy()
+        if rules.mode=="disabled" or (automatic and rules.mode!="notify"):return
+        if self.update_check_running:
+            if not automatic:messagebox.showinfo("Updates","An update check is already running.",parent=self.root)
+            return
+        if self.busy and not automatic:
+            messagebox.showinfo("Updates","Wait for the current scan or PDF operation to finish first.",parent=self.root)
+            return
+        self.update_check_running=True
+        root=self.update_root
+        def worker():
+            try:
+                release=updates.check_update(__version__,rules)
+                if automatic and release and updates.settings(root).get("skipped_version")==release.version:
+                    release=None
+                self.update_results.put((release,None,automatic))
+            except Exception as exc:
+                self.update_results.put((None,str(exc),automatic))
+            finally:
+                try:updates.update_settings(root,last_check=time.time())
+                except Exception:pass
+        threading.Thread(target=worker,daemon=True).start()
+        if not automatic:self.status.set("Checking official LongScan releases…")
+
+    def _poll_updates(self):
+        try:
+            while True:
+                release,error,automatic=self.update_results.get_nowait()
+                self.update_check_running=False
+                if error:
+                    if not automatic:self.status.set("Update check unavailable. Offline scanning is ready.")
+                    if not automatic:messagebox.showwarning("Update check","Could not check for updates. LongScan still works offline.\n\n"+error,parent=self.root)
+                elif release:
+                    if not automatic:self.status.set("A new LongScan update is available.")
+                    self.pending_update=release
+                elif not automatic:
+                    self.status.set("No newer approved stable release found.")
+                    messagebox.showinfo("Updates","No newer approved stable release was found.",parent=self.root)
+        except queue.Empty:pass
+        if self.pending_update is not None and not self.busy:
+            release=self.pending_update
+            self.pending_update=None
+            self._offer_update(release)
+        self.root.after(250,self._poll_updates)
+
+    def _safe_restart(self):
+        if self.busy:
+            messagebox.showinfo("Updates","Finish the current operation before restarting.",parent=self.root)
+            return False
+        if self.pages or self.top is not None or self.bottom is not None:
+            return messagebox.askyesno("Save your work first",
+              "Restarting closes the current scanning session. Have you exported every needed PDF and saved all needed scans?\n\nChoose No to return and export your work.",
+              parent=self.root)
+        return True
+
+    def _offer_update(self,release):
+        rules=updates.policy()
+        if rules.mode=="disabled" or (rules.max_version and updates.version_key(release.version)>updates.version_key(rules.max_version)):
+            return
+        size=release.size/(1024*1024)
+        if not messagebox.askyesno("LongScan update available",
+            f"LongScan {release.version} is available ({size:.0f} MB).\n\nDownload, verify and restart into the new version? The previous version is kept for rollback. The release is checksum-verified but not publisher-signed.",
+            parent=self.root):return
+        if not self._safe_restart():return
+        self.update_installing=True
+        self._block_for_update()
+        root,current_exe=self.update_root,Path(sys.executable)
+        self._run("Downloading and verifying LongScan update; please wait…",
+                  lambda:updates.install_and_launch(release,__version__,current_exe,root),
+                  lambda _:self.root.destroy())
+
+    def _rollback_update(self):
+        if self.update_root is None or updates.policy().mode=="disabled":return
+        state=updates.active_state(self.update_root)
+        previous=state.get("previous")
+        if previous==__version__ or updates.installed_exe(self.update_root,previous) is None:
+            messagebox.showinfo("Rollback","No previous managed version is available yet.",parent=self.root)
+            return
+        if not messagebox.askyesno("Roll back LongScan",f"Restart into LongScan {previous}?",parent=self.root):return
+        if not self._safe_restart():return
+        self.update_installing=True
+        self._block_for_update()
+        self._run("Starting previous version…",lambda:updates.rollback_and_launch(__version__,self.update_root),
+                  lambda _:self.root.destroy())
+
+    def _block_for_update(self):
+        # Modal grab prevents editing the scan queue during a confirmed restart.
+        popup=tk.Toplevel(self.root)
+        popup.title("LongScan update")
+        popup.transient(self.root)
+        popup.resizable(False,False)
+        ttk.Label(popup,text="Verifying and starting LongScan…",padding=20).pack()
+        ttk.Label(popup,text="Keep this window open until the update finishes.",padding=(20,0,20,20)).pack()
+        popup.protocol("WM_DELETE_WINDOW",lambda:None)
+        popup.grab_set()
+        self.update_popup=popup
 
     def _configure_style(self):
         s=ttk.Style(); s.theme_use("clam")
@@ -204,6 +375,9 @@ class LongScanApp:
                 done,result,error=self.q.get_nowait()
                 self.busy=False;self.progress.stop()
                 if error:
+                    self.update_installing=False
+                    popup=getattr(self,"update_popup",None)
+                    if popup is not None and popup.winfo_exists():popup.destroy()
                     self.status.set("Operation failed. "+error)
                     messagebox.showerror("LongScan",error,parent=self.root)
                 else:

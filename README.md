@@ -4,7 +4,7 @@
 
 LongScan is a free, software-only Windows desktop app designed for stitching two overlapping flatbed scans into a complete long-format document. It was conceived for users of A4 scanners who need to scan Philippine long bond paper (8.5 × 13 inches), US legal (8.5 × 14 inches), and other formats without buying new hardware.
 
-## v0.1.4 – portable Windows folder and broader scanner compatibility
+## v0.1.5 – in-app updates, portable Windows and broader scanner compatibility
 
 - Local Windows Image Acquisition (WIA) scanner detection and scanning, using your installed vendor scanner driver.
 - Local eSCL/AirScan discovery via mDNS and manual private IPv4 address checks (experimental). No broad network port sweep.
@@ -14,7 +14,8 @@ LongScan is a free, software-only Windows desktop app designed for stitching two
 - Rotation, default locally corrected Clean document filter, Gentle contrast, original color, grayscale, and black-and-white options.
 - Review, page ordering, and multipage PDF export with standard or custom paper sizes.
 - Import an existing PDF, append more scans or PDFs, and export a new combined document without recompressing imported pages.
-- Local processing: no account, telemetry, or cloud upload.
+- Local processing: no account, telemetry, or document upload.
+- Check for new stable releases, install with confirmation and roll back to the previous managed version. Optional administrator update policy.
 
 **Physically tested:** Epson L3160 Series over Wi-Fi via WIA (initial version). Other Epson models and other brands, including Brother, Canon and HP, have not yet been physically tested. LongScan is designed to work across brands through standard scanner interfaces, but neither driver availability nor direct scanning on any particular untested model is guaranteed. It does not replace a dedicated long-document scanner, increase the glass size or recover unseen content. It helps you get more use out of an existing flatbed by stitching captures.
 
@@ -31,7 +32,7 @@ If automatic detection fails, use **Find more (NAPS2)** or capture both portions
 
 ## Download / run
 
-Download **LongScan-Windows.zip** from the [latest GitHub release](https://github.com/geeameal/LongScan/releases/latest). **Extract the entire ZIP** with Windows Extract All. Open the extracted `LongScan` folder and launch `LongScan.exe`. Keep the `_internal` folder beside the executable. v0.1.4 uses a portable folder instead of a self-extracting executable to avoid the startup extraction error reported for v0.1.3. If a release is still being built, check [Actions](https://github.com/geeameal/LongScan/actions) for the latest successful Windows artifact (GitHub sign-in may be required for artifacts); extract the enclosed portable ZIP as well. The executable is unsigned; use builds from this repository or inspect/build the source yourself.
+Download [**LongScan-Windows.zip**](https://github.com/geeameal/LongScan/releases/latest/download/LongScan-Windows.zip) from the latest GitHub release. **Extract the entire ZIP** with Windows Extract All. Open the extracted `LongScan` folder and launch `LongScan.exe`. Keep the `_internal` folder beside the executable. v0.1.4 and later use a portable folder instead of a self-extracting executable to avoid the startup extraction error reported for v0.1.3. If a release is still being built, check [Actions](https://github.com/geeameal/LongScan/actions) for the latest successful Windows artifact (GitHub sign-in may be required for artifacts); extract the enclosed portable ZIP as well. The executable is unsigned; use builds from this repository or inspect/build the source yourself.
 
 Alternatively, install Python 3.11 (64-bit), download/clone this repo, then double-click `start.bat`. Or run:
 
@@ -42,6 +43,14 @@ py -3.11 -m venv .venv
 ```
 
 If your printer is connected via Wi-Fi, install the manufacturer's **scanner driver**, not just the printing driver. Confirm scanning works in Windows Scan or the manufacturer's scanning utility before testing LongScan.
+
+## Updates and enterprise deployment
+
+Starting with v0.1.5, the portable Windows app checks the official GitHub release at most once per day and offers an update when available. **Updates → Check for updates** checks on demand. Export your current document before accepting the restart. The previous managed release remains available through **Updates → Roll back to previous version**. No forced installation is performed, and scanning works offline.
+
+Users of v0.1.4 or earlier must manually download and extract v0.1.5 or later once. The permanent ZIP download link above stays unchanged across releases. The original updater-aware executable acts as a launcher for later managed versions.
+
+See the [update and administrator guide](docs/UPDATES.md) for policy, integrity verification, per-user storage, offline deployment, and recovery. The updater verifies HTTPS downloads and SHA-256 checksums; releases are not yet independently publisher-signed.
 
 ## Illustrated quick start
 
@@ -92,8 +101,9 @@ python -m PyInstaller --noconfirm --clean --onedir --windowed --name LongScan --
 - `longscan/scanners.py`: WIA and experimental eSCL adapters
 - `longscan/naps2.py`: optional NAPS2 CLI adapter, including TWAIN
 - `longscan/app.py`: Tkinter desktop UI
+- `longscan/updates.py`: release checking, portable update verification and rollback
 - `tests/`: synthetic algorithm and mocked-provider tests
 
-Roadmap: hardware validation, wider Windows driver support, fine skew correction, OCR, signed installer, and later Android compatibility.
+Roadmap: hardware validation, wider Windows driver support, fine skew correction, OCR, publisher-signed updates and installer, and later Android compatibility.
 
 MIT licensed. Use of scanner brands here indicates intended compatibility, not affiliation or endorsement.

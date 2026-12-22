@@ -38,10 +38,12 @@ jobs:
         shell: pwsh
         run: |
           # Test the actual distribution ZIP, not the original build folder.
-          Expand-Archive -LiteralPath LongScan-Windows.zip -DestinationPath "portable check" -Force
+          python -c "from longscan.updates import extract_portable; extract_portable('LongScan-Windows.zip', 'portable check')"
+          if ($LASTEXITCODE -ne 0) { throw "Updater could not safely extract the release ZIP" }
           $exe = (Resolve-Path "portable check/LongScan/LongScan.exe").Path
           if (!(Test-Path "portable check/LongScan/_internal")) { throw "Extracted libraries missing" }
-          $smoke = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList '--self-test' -PassThru -Wait
+          $version = python -c "from longscan import __version__; print(__version__)"
+          $smoke = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList @('--self-test','--expected-version',$version) -PassThru -Wait
           if ($smoke.ExitCode -ne 0) { throw "Extracted portable package smoke test failed" }
       - uses: actions/upload-artifact@v4
         with:
