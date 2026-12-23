@@ -1,6 +1,6 @@
 # LongScan: illustrated user guide
 
-LongScan combines overlapping scans of a single long sheet into a full-page image and exports one or more pages to PDF. This guide describes **LongScan v0.1.5 for Windows**.
+LongScan combines overlapping scans of a single long sheet into a full-page image and exports one or more pages to PDF. This guide describes **LongScan v0.2.0 for Windows**.
 
 ## 1. Download and open
 
@@ -59,19 +59,22 @@ If you used another scanning app, choose **Import** beside Top and Bottom to loa
 1. Click **Auto-align scans**. LongScan estimates the overlap and combines the two scans.
 2. Inspect the page preview. Check borders, text, signatures and stamps — especially near the join. A high match score is not a guarantee.
 3. If the alignment is incorrect, adjust **X offset (px)** and **Y (px)**, then click **Update preview**. X controls horizontal position and Y controls vertical shift of the bottom scan. A badly skewed document is better rescanned.
-4. Choose an enhancement from the dropdown and click **Update preview**.
+4. Choose a filter from the dropdown, set **Strength (%)** (0 is unfiltered, 100 is the full filter), then click **Update preview**.
+5. If all four paper edges appear against a darker background, try **Auto crop**. **Straighten** can correct small rotations when several lines agree. Both are optional and start switched off. Click **Update preview** again; check the status for whether correction was applied or skipped.
+6. Click **Show original** and **Show enhanced** to compare the raw stitched image with the enhanced result. Review the full page, including edges, colored ink, photos and the join.
 
 ![Real Clean document filter output on a synthetic sample document with an artificially uneven background](images/enhancement-comparison.jpg)
 
 | Filter | Intended use |
 | --- | --- |
-| **Clean document** (default) | Whiter paper, reduced uneven shading, darker text, with soft protection of colored ink and photos. |
+| **Clean document** | Whiter paper, reduced uneven shading, darker text, with soft protection of colored ink and photos. |
+| **Smart document** | Default: stronger correction of shadows and neutral paper cast, with color and dense image protection. Reduce strength for faint marks. |
 | **Original** | Keep the stitched image without enhancement; good when faint marks or precise colors matter. |
 | **Gentle contrast** | Modest global contrast adjustment. |
 | **Grayscale** | Monochrome tones without color. |
 | **Black and white** | High-contrast text; can lose faint ink, photos or stamps. |
 
-Double-click the preview or use **Preview at full size** to examine details. Never rely on an enhancement to recreate missing information. For official or signed forms, compare with the original and switch to **Original** if any faint mark is lost. Results vary with source quality.
+Double-click the preview or use **Preview at full size** to examine details. Never rely on an enhancement to recreate missing information. For official or signed forms, compare with the original and switch to **Original** if any faint mark is lost. Turn off Auto crop and Straighten for an unchanged geometry. Cropping cannot discover missing paper outside the captured area, and straightening cannot fix relative skew between the two individual scans. Results vary with source quality.
 
 ## 6. Add pages to one PDF
 
@@ -86,7 +89,7 @@ For a four-page long-bond document:
 | Page 3 | Repeat for the third sheet |
 | Page 4 | Repeat for the fourth sheet |
 
-You should now see **PDF pages (4)**. Scroll the page list if needed. For documents that fit completely on the glass, capture the entire sheet in **Top**, select its correct paper size and click **Add top only**. Do not use this for a clipped long sheet.
+You should now see **PDF pages (4)**. Scroll the page list if needed. For documents that fit completely on the glass, capture the entire sheet in **Top**, select its correct paper size, click **Update preview**, inspect the enhanced preview and click **Add top only**. If both captures are present, the first click of **Add top only** prepares a single-scan preview; review it and click again to queue it. Do not use this for a clipped long sheet.
 
 Select a queued page to review it, **Move up** or **Move down** to reorder it, or **Remove** to delete it from the queue. If a paper is missing its bottom, remove it and rescan.
 

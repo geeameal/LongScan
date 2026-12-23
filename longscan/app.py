@@ -10,7 +10,7 @@ from tkinter import ttk, filedialog, messagebox
 from PIL import Image, ImageTk
 
 from . import __version__
-from . import core, scanners, naps2, updates
+from . import core, scanners, naps2, updates, enhancement
 
 BG="#eef2f7"
 NAVY="#152940"
@@ -27,6 +27,8 @@ class LongScanApp:
         root.configure(bg=BG)
         self.top=None; self.bottom=None; self.current=None
         self.preview_image=None; self.preview_photo=None
+        self.preview_original=None; self.before_visible=False
+        self.compare_label=tk.StringVar(value="Show original")
         self.pages=[]; self.devices=[]; self.busy=False
         self.q=queue.Queue(); self.alignment=None; self.render_token=None
         self.paper=tk.StringVar(value=next(iter(core.PAPER)))
@@ -38,7 +40,10 @@ class LongScanApp:
         self.bridge_driver=tk.StringVar(value="TWAIN")
         self.bridge_area=tk.StringVar(value="8.5 × 11.7 in")
         self.dx=tk.StringVar(value="0"); self.dy=tk.StringVar(value="0")
-        self.mode=tk.StringVar(value="Clean document")
+        self.mode=tk.StringVar(value="Smart document")
+        self.intensity=tk.IntVar(value=85)
+        self.auto_crop=tk.BooleanVar(value=False)
+        self.auto_deskew=tk.BooleanVar(value=False)
         self.status=tk.StringVar(value="Ready. Select a scanner or import two overlapping scans.")
         self.match_status=tk.StringVar(value="Load the top and bottom scans.")
         self.top_status=tk.StringVar(value="Not loaded")
@@ -308,8 +313,17 @@ class LongScanApp:
         self._label(row,text="Y (px)").pack(side="left")
         ttk.Spinbox(row,textvariable=self.dy,from_=1,to=20000,width=8,increment=1).pack(side="left",padx=4)
         row=ttk.Frame(panel,style="Panel.TFrame");row.pack(fill="x",pady=(6,0))
-        ttk.Combobox(row,textvariable=self.mode,values=("Clean document","Original","Gentle contrast","Grayscale","Black and white"),state="readonly",width=18).pack(side="left",fill="x",expand=True)
+        ttk.Combobox(row,textvariable=self.mode,values=("Smart document","Clean document","Original","Gentle contrast","Grayscale","Black and white"),state="readonly",width=18).pack(side="left",fill="x",expand=True)
         ttk.Button(row,text="Update preview",command=self.update_preview).pack(side="left",padx=(4,0))
+        strength=ttk.Frame(panel,style="Panel.TFrame");strength.pack(fill="x",pady=(6,0))
+        self._label(strength,text="Strength (%)").pack(side="left")
+        ttk.Scale(strength,from_=0,to=100,variable=self.intensity,orient="horizontal",
+                  command=lambda v:self.intensity.set(round(float(v)))).pack(side="left",fill="x",expand=True,padx=5)
+        ttk.Label(strength,textvariable=self.intensity,style="Panel.TLabel",width=4).pack(side="right")
+        geometry=ttk.Frame(panel,style="Panel.TFrame");geometry.pack(fill="x",pady=(5,0))
+        ttk.Checkbutton(geometry,text="Auto crop",variable=self.auto_crop).pack(side="left")
+        ttk.Checkbutton(geometry,text="Straighten",variable=self.auto_deskew).pack(side="left",padx=8)
+        self._label(panel,text="Geometry tools are optional. Update preview and compare before adding.").pack(anchor="w",pady=(3,0))
         row=ttk.Frame(panel,style="Panel.TFrame");row.pack(fill="x",pady=(6,0))
         ttk.Button(row,text="Add stitched page",style="Accent.TButton",command=self.add_stitched).pack(side="left",fill="x",expand=True)
         ttk.Button(row,text="Add top only",command=self.add_single).pack(side="left",padx=(4,0))
@@ -320,6 +334,11 @@ class LongScanApp:
         head=ttk.Frame(preview_panel,style="Panel.TFrame");head.pack(fill="x")
         ttk.Label(head,text="Page preview",style="Heading.TLabel").pack(side="left")
         ttk.Label(head,textvariable=self.preview_label,style="Small.TLabel").pack(side="right")
+        compare_row=ttk.Frame(preview_panel,style="Panel.TFrame");compare_row.pack(fill="x",pady=(5,0))
+        self.compare_button=ttk.Button(compare_row,textvariable=self.compare_label,command=self.toggle_compare,state="disabled")
+        self.compare_button.pack(side="left")
+        self.compare_hint=tk.StringVar(value="")
+        ttk.Label(compare_row,textvariable=self.compare_hint,style="Small.TLabel",wraplength=400).pack(side="left",padx=8)
         self.canvas=tk.Canvas(preview_panel,bg="#dce3eb",highlightthickness=0)
         self.canvas.pack(fill="both",expand=True,pady=(6,0))
         self.canvas.bind("<Configure>",lambda e:self._show_preview())
@@ -475,6 +494,7 @@ class LongScanApp:
         else:
             self.bottom=image;self.bottom_status.set(f"Loaded · {image.width} × {image.height} px")
         self.alignment=None;self.render_token=None;self.current=None
+        self._reset_compare()
         self.preview_image=image;self.preview_label.set(f"{kind} scan · {image.width} × {image.height} px")
         self._show_preview()
         self.match_status.set("Both scans loaded. Click Auto-align." if self.top is not None and self.bottom is not None else "Load the other portion, with overlapping content.")
@@ -499,59 +519,103 @@ class LongScanApp:
             self.update_preview()
         self._run("Analyzing the common image area and matching text…",lambda:core.estimate_alignment(top,bottom,paper),done)
 
-    def _token(self):
-        return (id(self.top),id(self.bottom),int(self.dx.get()),int(self.dy.get()),self.mode.get(),self._paper_size())
+    def _token(self,single=False):
+        options=enhancement.ReviewOptions(self.mode.get(),self.intensity.get(),self.auto_crop.get(),self.auto_deskew.get())
+        return (id(self.top),None if single else id(self.bottom),
+                0 if single else int(self.dx.get()),0 if single else int(self.dy.get()),
+                options,self._paper_size())
 
-    def update_preview(self):
+    def _reset_compare(self):
+        self.preview_original=None
+        self.before_visible=False
+        self.compare_label.set("Show original")
+        self.compare_hint.set("")
+        self.compare_button.configure(state="disabled")
+
+    def toggle_compare(self):
+        if self.busy or self.preview_original is None or self.preview_image is not self.current:return
+        self.before_visible=not self.before_visible
+        self.compare_label.set("Show enhanced" if self.before_visible else "Show original")
+        self.compare_hint.set("BEFORE · original capture" if self.before_visible else "AFTER · enhanced preview")
+        self._show_preview()
+
+    def _display_image(self):
+        if self.before_visible and self.preview_image is self.current and self.preview_original is not None:
+            return self.preview_original
+        return self.preview_image
+
+    def update_preview(self,single=False):
         if self.busy:return
-        if self.top is None or self.bottom is None:
-            messagebox.showinfo("Two scans needed","Load both scans before stitching.");return
-        try: token=self._token()
+        if self.top is None:
+            messagebox.showinfo("Scan needed","Load a top scan first.");return
+        single=single or self.bottom is None
+        try: token=self._token(single)
         except Exception as e: messagebox.showerror("Invalid offsets or page size",str(e));return
         top,bottom=self.top,self.bottom
         def task():
-            stitched=core.stitch(top,bottom,token[2],token[3])
-            return core.enhance(stitched,token[4])
-        def done(image):
+            raw=top.copy() if single else core.stitch(top,bottom,token[2],token[3])
+            result=enhancement.review(raw,token[4])
+            return raw,result
+        def done(value):
+            raw,result=value;image=result.image
             self.current=image;self.render_token=token;self.preview_image=image
-            self.preview_label.set(f"Stitched preview · {image.width} × {image.height} px")
+            self.preview_original=raw;self.before_visible=False
+            self.compare_label.set("Show original")
+            self.compare_hint.set("AFTER · enhanced preview")
+            self.compare_button.configure(state="normal")
+            self.preview_label.set(f"{'Single scan' if single else 'Stitched'} · {image.width} × {image.height} px")
             self.page_list.selection_clear(0,"end")
             self._show_preview()
-            length=image.height/image.width*token[5][0]
-            if abs(length-token[5][1])>0.6:
-                self.status.set(f"Check alignment: estimated content length {length:.2f} in versus target {token[5][1]:.2f} in.")
-            else:self.status.set("Review the seam and all text. Double-click preview for full-size inspection.")
-        self._run("Generating the stitched preview…",task,done)
+            length=raw.height/raw.width*token[5][0]
+            note=" ".join(result.notes)
+            if not single and abs(length-token[5][1])>0.6:
+                self.status.set(f"Check alignment: original content length {length:.2f} in vs target {token[5][1]:.2f} in. "+note)
+            else:
+                self.status.set((note+" " if note else "")+"Inspect all text, signatures, margins and the seam. Compare before/after or double-click for full size.")
+        self._run("Preparing document enhancement preview…",task,done)
 
-    def add_stitched(self):
-        if self.busy:return
+    def _review_current(self,single):
         try:
-            if self.current is None or self.preview_image is not self.current or self.render_token!=self._token():
-                messagebox.showinfo("Preview required","Auto-align or Update preview first, then inspect the seam.");return
-        except Exception as e:messagebox.showerror("LongScan",str(e));return
-        # Every page is explicitly reviewed, even high-confidence alignment.
-        warning = "The automatic match is uncertain or was manually entered. " if self.alignment is None or not self.alignment.reliable else ""
-        if not messagebox.askyesno("Review page",warning+"Have you checked the whole preview, including the join, for duplicated or missing text?"):
-            return
+            valid=self.current is not None and self.preview_image is self.current and self.render_token==self._token(single)
+        except Exception as e:
+            messagebox.showerror("LongScan",str(e));return False
+        if not valid:
+            if single:self.update_preview(single=True)
+            else:messagebox.showinfo("Preview required","Auto-align or Update preview first, then inspect the seam.")
+            return False
+        if self.before_visible:
+            self.toggle_compare()
+            messagebox.showinfo("Review enhanced page","The enhanced view is now shown. Check it before adding.")
+            return False
+        return True
+
+    def _queue_reviewed(self):
         self.pages.append((self.current.copy(),self.render_token[5]))
         self._refresh_pages(len(self.pages)-1)
         self.clear_scans();self.select_page()
         self.status.set(f"Page {len(self.pages)} added. Load the next document or export PDF.")
 
+    def add_stitched(self):
+        if self.busy:return
+        if self.top is None or self.bottom is None:
+            messagebox.showinfo("Two scans needed","Load both scans, or use Add top only for a complete single scan.");return
+        if not self._review_current(False):return
+        warning = "The automatic match is uncertain or was manually entered. " if self.alignment is None or not self.alignment.reliable else ""
+        if messagebox.askyesno("Review page",warning+"Have you checked the enhanced preview, including the join, for duplicated or missing text, signatures and margins?"):
+            self._queue_reviewed()
+
     def add_single(self):
         if self.busy:return
         if self.top is None:messagebox.showinfo("No scan","Import or scan a whole page into Top.");return
-        try: paper=self._paper_size()
-        except Exception as exc:messagebox.showerror("Paper size",str(exc));return
-        if not messagebox.askyesno("Single scan","Does the upper scan contain the entire document, with no missing bottom portion?"):
+        if not self._review_current(True):
             return
-        self.pages.append((core.enhance(self.top,self.mode.get()),paper))
-        self._refresh_pages(len(self.pages)-1);self.clear_scans();self.select_page()
-        self.status.set(f"Single scan added as page {len(self.pages)}.")
+        if messagebox.askyesno("Review single scan","Have you checked that the enhanced top scan contains the entire document, including all text and margins?"):
+            self._queue_reviewed()
 
     def clear_scans(self):
         if self.busy:return
         self.top=self.bottom=self.current=self.preview_image=None
+        self._reset_compare()
         self.alignment=self.render_token=None
         self.top_status.set("Not loaded");self.bottom_status.set("Not loaded")
         self.dx.set("0");self.dy.set("0")
@@ -560,22 +624,24 @@ class LongScanApp:
 
     def _show_preview(self):
         c=self.canvas;c.delete("all");w=max(10,c.winfo_width());h=max(10,c.winfo_height())
-        if self.preview_image is None:
+        display=self._display_image()
+        if display is None:
             c.create_text(w//2,h//2,text="Your scan preview will appear here",fill=MUTED,font=("Segoe UI",12));return
-        thumb=self.preview_image.copy();thumb.thumbnail((max(1,w-12),max(1,h-12)),Image.Resampling.LANCZOS)
+        thumb=display.copy();thumb.thumbnail((max(1,w-12),max(1,h-12)),Image.Resampling.LANCZOS)
         self.preview_photo=ImageTk.PhotoImage(thumb)
         c.create_image(w//2,h//2,image=self.preview_photo)
 
     def full_preview(self):
-        if self.preview_image is None:return
-        win=tk.Toplevel(self.root);win.title("Full-resolution page review");win.geometry("950x700")
+        display=self._display_image()
+        if display is None:return
+        win=tk.Toplevel(self.root);win.title("Full-resolution page review · "+("Original" if self.before_visible else "Current"));win.geometry("950x700")
         frame=ttk.Frame(win);frame.pack(fill="both",expand=True)
         ca=tk.Canvas(frame,bg="#cbd5e1");xs=ttk.Scrollbar(frame,orient="horizontal",command=ca.xview);ys=ttk.Scrollbar(frame,orient="vertical",command=ca.yview)
         ca.configure(xscrollcommand=xs.set,yscrollcommand=ys.set)
         ys.pack(side="right",fill="y");xs.pack(side="bottom",fill="x");ca.pack(fill="both",expand=True)
-        ca.photo=ImageTk.PhotoImage(self.preview_image)
+        ca.photo=ImageTk.PhotoImage(display)
         ca.create_image(0,0,image=ca.photo,anchor="nw")
-        ca.configure(scrollregion=(0,0,self.preview_image.width,self.preview_image.height))
+        ca.configure(scrollregion=(0,0,display.width,display.height))
         ca.bind("<ButtonPress-1>",lambda e:ca.scan_mark(e.x,e.y))
         ca.bind("<B1-Motion>",lambda e:ca.scan_dragto(e.x,e.y,gain=1))
 
@@ -608,6 +674,7 @@ class LongScanApp:
         i=self._selected()
         if i is not None:
             item=self.pages[i][0]
+            self._reset_compare()
             try:
                 image=item.preview() if isinstance(item,core.ImportedPDFPage) else item
             except Exception as exc:
@@ -625,7 +692,7 @@ class LongScanApp:
         if self.busy:return
         i=self._selected()
         if i is not None and messagebox.askyesno("Remove page",f"Remove page {i+1} from the PDF queue?"):
-            del self.pages[i];self._refresh_pages();self.preview_image=None;self.preview_label.set("No page selected");self._show_preview()
+            del self.pages[i];self._refresh_pages();self._reset_compare();self.preview_image=None;self.preview_label.set("No page selected");self._show_preview()
     def export(self):
         if self.busy:return
         if not self.pages:

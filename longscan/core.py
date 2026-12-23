@@ -145,7 +145,7 @@ def stitch(top, bottom, dx, dy):
         result.paste(b.crop((0,seam,b.width,b.height)),(dx-xmin,dy+seam))
     return result
 
-def _document_color(image):
+def _document_color(image, smart=False):
     """Flatten uneven paper illumination and improve legibility.
 
     The correction is estimated at reduced resolution and applied to the
@@ -185,9 +185,9 @@ def _document_color(image):
         local_bg=bg[start:end].astype(np.float32)
         # Lift only by a bounded amount so very dark content is not mistaken
         # for paper. A tone curve deepens dark strokes without thresholding.
-        gain=np.clip(249./np.maximum(local_bg,175.),1.,1.39)
+        gain=np.clip(249./np.maximum(local_bg,115. if smart else 175.),1.,2.12 if smart else 1.39)
         normalized=np.clip((luminance*gain-8.)/(246.-8.),0.,1.)
-        target=255.*np.power(normalized,1.42)
+        target=255.*np.power(normalized,1.35 if smart else 1.42)
         # Gently whiten neutral near-paper pixels; no binary background mask.
         saturation=pix.max(axis=2)-pix.min(axis=2)
         near_paper=np.clip((luminance-local_bg+25.)/25.,0.,1.)
@@ -199,29 +199,35 @@ def _document_color(image):
         darken=np.clip(target/np.maximum(luminance,1.),0.,1.)
         adjusted=pix*darken[:,:,None]+(255.-pix)*brighter[:,:,None]
         # Keep substantial colored regions close to original colors/tones.
-        sat_guard=np.clip((saturation-30.)/60.,0.,1.)*.55
-        photo_guard=protection[start:end].astype(np.float32)/255.*.94
+        sat_guard=np.clip((saturation-22. if smart else saturation-30.)/60.,0.,1.)*(.86 if smart else .55)
+        photo_guard=protection[start:end].astype(np.float32)/255.*(.98 if smart else .94)
         guard=np.maximum(sat_guard,photo_guard)[:,:,None]
         corrected=adjusted*(1.-guard)+pix*guard
         output[start:end]=np.clip(corrected+.5,0,255).astype(np.uint8)
     return Image.fromarray(output)
 
 
-def enhance(image, mode):
+def enhance(image, mode, intensity=100):
+    """Apply a reversible filter blend; geometry is handled separately."""
     im = image.convert("RGB")
-    if mode == "Original":
+    if not isinstance(intensity,int) or not 0<=intensity<=100:
+        raise ValueError("Enhancement intensity must be 0–100.")
+    if mode == "Original" or intensity == 0:
         return im
     if mode == "Grayscale":
-        return im.convert("L").convert("RGB")
-    if mode == "Gentle contrast":
-        return ImageOps.autocontrast(im, cutoff=.35)
-    if mode == "Clean document":
-        return _document_color(im)
-    if mode == "Black and white":
+        out=im.convert("L").convert("RGB")
+    elif mode == "Gentle contrast":
+        out=ImageOps.autocontrast(im, cutoff=.35)
+    elif mode == "Clean document":
+        out=_document_color(im)
+    elif mode == "Smart document":
+        out=_document_color(im,smart=True)
+    elif mode == "Black and white":
         gray = np.array(im.convert("L"))
-        out = cv2.adaptiveThreshold(gray,255,cv2.ADAPTIVE_THRESH_GAUSSIAN_C,cv2.THRESH_BINARY,35,15)
-        return Image.fromarray(out).convert("RGB")
-    raise ValueError("Unknown enhancement.")
+        out = Image.fromarray(cv2.adaptiveThreshold(gray,255,cv2.ADAPTIVE_THRESH_GAUSSIAN_C,cv2.THRESH_BINARY,35,15)).convert("RGB")
+    else:
+        raise ValueError("Unknown enhancement.")
+    return out if intensity==100 else Image.blend(im,out,intensity/100.)
 
 @dataclass(frozen=True, eq=False)
 class ImportedPDFPage:

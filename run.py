@@ -7,7 +7,7 @@ def smoke_test():
     import importlib.util
     from pathlib import Path
     from PIL import Image
-    from longscan import core, naps2, app, updates
+    from longscan import core, naps2, app, updates, enhancement
     # Initialize the bundled image codecs and exercise encoding/decoding.
     Image.init()
     for module in ("PIL._avif", "PIL._webp"):
@@ -21,6 +21,11 @@ def smoke_test():
             loaded.load()
             assert loaded.size == (85, 130)
 
+    # Exercise new enhancement paths inside the packaged executable.
+    demo = Image.new("RGB", (240, 360), (190,190,190))
+    result = enhancement.review(demo, enhancement.ReviewOptions("Smart document",85,True,True))
+    assert result.image.size == demo.size and not result.cropped
+    assert result.image.getpixel((100,100))[0] > 225
     assert naps2.DRIVERS["TWAIN"] == "twain"
     assert updates.version_key("0.1.10") > updates.version_key("0.1.9")
     with tempfile.TemporaryDirectory() as td:
@@ -31,8 +36,42 @@ def smoke_test():
         result = core.export_pdf(pages + pages, Path(td)/"combined.pdf")
         assert len(core.import_pdf(result)) == 2
 
+def ui_smoke_test():
+    """Construct the real desktop interface and exercise comparison controls."""
+    import tkinter as tk
+    from PIL import Image
+    from longscan.app import LongScanApp
+    from longscan import enhancement
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        app = LongScanApp(root)
+        root.update_idletasks()
+        original = Image.new("RGB", (160,240), (190,190,190))
+        app._set_scan("Top",original)
+        result = enhancement.review(original,app._token(single=True)[4])
+        app.current = app.preview_image = result.image
+        app.render_token = app._token(single=True)
+        app.preview_original = original
+        app.compare_button.configure(state="normal")
+        app.toggle_compare()
+        assert app._display_image() is original
+        app.toggle_compare()
+        assert app._display_image() is result.image
+        app.clear_scans()
+        assert app.preview_original is None
+        assert not app.before_visible
+    finally:
+        root.destroy()
+
+
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "--self-test":
+    if len(sys.argv) > 1 and sys.argv[1] == "--ui-self-test":
+        try:
+            ui_smoke_test()
+        except Exception:
+            sys.exit(1)
+    elif len(sys.argv) > 1 and sys.argv[1] == "--self-test":
         try:
             if "--expected-version" in sys.argv:
                 from longscan import __version__

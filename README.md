@@ -4,14 +4,15 @@
 
 LongScan is a free, software-only Windows desktop app designed for stitching two overlapping flatbed scans into a complete long-format document. It was conceived for users of A4 scanners who need to scan Philippine long bond paper (8.5 × 13 inches), US legal (8.5 × 14 inches), and other formats without buying new hardware.
 
-## v0.1.5 – in-app updates, portable Windows and broader scanner compatibility
+## v0.2.0 – smart document enhancement
 
 - Local Windows Image Acquisition (WIA) scanner detection and scanning, using your installed vendor scanner driver.
 - Local eSCL/AirScan discovery via mDNS and manual private IPv4 address checks (experimental). No broad network port sweep.
 - Optional NAPS2 bridge for TWAIN, WIA and eSCL scanning (experimental; requires a separate NAPS2 installation).
 - Import JPEG, PNG, TIFF, BMP, WebP or single-page PDF captures from other scanning apps, without direct device access.
 - Two-pass image alignment using overlapping text and line patterns; automatic matching plus manual X/Y pixel offsets.
-- Rotation, default locally corrected Clean document filter, Gentle contrast, original color, grayscale, and black-and-white options.
+- Smart document filter for stronger shadow correction, adjustable enhancement intensity, and original/enhanced comparison. The earlier Clean document filter remains available.
+- Optional paper-edge cropping and straightening with conservative detection, plus manual 90° rotation. Geometry tools never run automatically unless enabled.
 - Review, page ordering, and multipage PDF export with standard or custom paper sizes.
 - Import an existing PDF, append more scans or PDFs, and export a new combined document without recompressing imported pages.
 - Local processing: no account, telemetry, or document upload.
@@ -65,11 +66,11 @@ Follow the [complete illustrated user guide](docs/USER_GUIDE.md) for installatio
 ![How to slide a long sheet between the two flatbed scans](docs/images/two-pass-placement.png)
 
 4. Click **Auto-align scans**. Inspect the join and every mark, adjust X/Y if necessary and choose **Update preview**.
-5. Select **Clean document** or another filter, click **Update preview**, and review the result. Use Original if enhancement removes or obscures faint content.
+5. Select **Smart document** (or another filter), adjust **Strength (%)**, optionally enable **Auto crop** and **Straighten**, then click **Update preview**. Use **Show original / Show enhanced** to inspect changes and double-click for full-size review. Disable geometry tools or reduce strength if any mark is lost.
 
 ![Before and after of the actual Clean document filter on a synthetic sample](docs/images/enhancement-comparison.jpg)
 
-6. Click **Add stitched page** to put the reviewed page in the queue. Repeat for every sheet. For a whole page that fits the glass, use **Top** and **Add top only**.
+6. Click **Add stitched page** to put the reviewed page in the queue. Repeat for every sheet. For a whole page that fits the glass, use **Top**, click **Update preview** (or click **Add top only** once to prepare it), inspect, and click **Add top only** to confirm and queue the page.
 7. Confirm the queue count, reorder if needed and click **Export PDF** once to save all queued pages.
 
 ### Add new pages to an existing PDF
@@ -79,7 +80,8 @@ Click **Import PDF** above the PDF page list, choose an existing PDF, then scan 
 ### Current limitations
 
 - Two scans per long page. Documents requiring three or more passes are not supported yet.
-- The auto-alignment algorithm estimates translation, not arbitrary perspective or large skew. Keep the paper flat and straight, and use the same resolution. Blank or repetitive forms may need manual adjustment.
+- The auto-alignment algorithm estimates translation, not arbitrary perspective or large skew. Keep the paper flat and straight, and use the same resolution. Blank or repetitive forms may need manual adjustment. Optional post-stitch straightening corrects small, consistent angles up to 7°. It is not a perspective or seam repair tool.
+- Optional cropping only trims a padded rectangular boundary when a contrasting paper outline is visible on all four sides. Flatbed white-on-white scans and partly clipped sheets may be left unchanged. Both geometry tools are off by default; review before queuing.
 - A local eSCL IP check only works if the scanner actually exposes eSCL; some printers use other Wi-Fi protocols. HTTPS devices require a trusted certificate. USB and proprietary Wi-Fi devices may instead need their WIA driver.
 - Newly scanned pages are images, not OCR-searchable text. Imported PDF pages retain their existing text; no digital signature or certification is created.
 - The page queue is held in memory. Export before closing LongScan.
@@ -101,6 +103,7 @@ python -m PyInstaller --noconfirm --clean --onedir --windowed --name LongScan --
 - `longscan/scanners.py`: WIA and experimental eSCL adapters
 - `longscan/naps2.py`: optional NAPS2 CLI adapter, including TWAIN
 - `longscan/app.py`: Tkinter desktop UI
+- `longscan/enhancement.py`: conservative crop, deskew and comparison review
 - `longscan/updates.py`: release checking, portable update verification and rollback
 - `tests/`: synthetic algorithm and mocked-provider tests
 
