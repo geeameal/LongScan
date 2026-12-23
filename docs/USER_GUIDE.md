@@ -1,12 +1,12 @@
 # LongScan: illustrated user guide
 
-LongScan combines overlapping scans of a single long sheet into a full-page image and exports one or more pages to PDF. This guide describes **LongScan v0.2.1 for Windows**.
+LongScan combines overlapping scans of a single long sheet into a full-page image and exports one or more pages to PDF. This guide describes **LongScan v0.2.2 for Windows**.
 
 ## 1. Download and open
 
 1. Open [the latest release](https://github.com/geeameal/LongScan/releases/latest).
 2. Download **LongScan-Windows.zip** from the release's Assets.
-3. Right-click the ZIP and choose **Extract All**. Open the extracted **LongScan** folder, then open **LongScan.exe**. Keep **_internal** beside the executable; do not copy the EXE alone or launch it from inside the ZIP. The executable is unsigned; use only this repository's build or build from source.
+3. Right-click the ZIP and choose **Extract All**. Open the extracted **LongScan** folder, then open **LongScan.exe**. Keep **_internal** beside the executable; do not copy the EXE alone or launch it from inside the ZIP. The Windows executable is not Authenticode-signed; use only official releases or build from source.
 
 The portable package avoids startup self-extraction. If v0.1.3 reported a decompression error, download the latest portable release instead. An optional SHA-256 checksum is provided in the release Assets to verify the downloaded ZIP.
 
@@ -14,7 +14,7 @@ If the release is not yet available, open [Actions builds](https://github.com/ge
 
 Install the manufacturer's Windows **scanner driver** beforehand. A working Wi-Fi printing driver alone does not guarantee scanning support.
 
-**Keeping LongScan up to date:** In v0.1.5 or later, open **Updates → Check for updates**. Automatic checks notify you of new releases; they do not force installation. Export your work before accepting a restart. See the [update and administrator guide](UPDATES.md). Older versions require a one-time manual download.
+**Keeping LongScan up to date:** In v0.1.5 or later, open **Updates → Check for updates**. In v0.2.2 and later, automatic checks verify the publisher signature. Optional updates can be declined; a verified mandatory update pauses new captures and imports until updated, but existing work can still be exported. Export your work before accepting a restart. See the [update and administrator guide](UPDATES.md). Older versions require a one-time manual download.
 
 ## 2. Connect and choose your paper
 

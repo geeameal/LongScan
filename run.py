@@ -28,6 +28,10 @@ def smoke_test():
     assert result.image.getpixel((100,100))[0] > 225
     assert naps2.DRIVERS["TWAIN"] == "twain"
     assert updates.version_key("0.1.10") > updates.version_key("0.1.9")
+    # Exercise the bundled cryptographic verification engine.
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    key=Ed25519PrivateKey.generate()
+    key.public_key().verify(key.sign(b"self-test"),b"self-test")
     with tempfile.TemporaryDirectory() as td:
         first = core.export_pdf([(Image.new("RGB",(85,130),"white"), (8.5,13))], Path(td)/"first.pdf")
         pages = core.import_pdf(first)
@@ -41,15 +45,25 @@ def ui_smoke_test():
     import tkinter as tk
     from PIL import Image
     from longscan.app import LongScanApp
-    from longscan import core, enhancement
+    from longscan import core, enhancement, updates
     root = tk.Tk()
     root.withdraw()
     try:
         app = LongScanApp(root)
         root.update_idletasks()
+        assert app.contact_link.cget("text")=="fb@geemeal.com"
+        from unittest.mock import patch
+        with patch("longscan.app.webbrowser.open",return_value=True) as launch:
+            app._open_contact()
+            launch.assert_called_once_with("mailto:fb@geemeal.com")
         labels=[app.update_menu.entrycget(i,"label") for i in range(app.update_menu.index("end")+1)
                 if app.update_menu.type(i) in ("command","checkbutton")]
-        assert all("roll back" not in label.lower() for label in labels)
+        assert all("roll back" not in label.lower() and "check automatically" not in label.lower() for label in labels)
+        required=updates.Release("0.2.3","https://github.com","https://github.com",100,"0"*64,required=True,signed=True)
+        app._set_required_update(required)
+        assert not app._new_input_allowed() and all(str(b.cget("state"))=="disabled" for b in app.capture_buttons)
+        app._set_required_update(None)
+        assert app._new_input_allowed() and all(str(b.cget("state"))=="normal" for b in app.capture_buttons)
         assert tuple(app.export_quality_box.cget("values"))==tuple(core.EXPORT_PRESETS)
         original = Image.new("RGB", (160,240), (190,190,190))
         app._set_scan("Top",original)

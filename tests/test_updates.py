@@ -1,4 +1,5 @@
 import hashlib
+from dataclasses import replace
 import io
 import json
 from pathlib import Path
@@ -102,7 +103,7 @@ class UpdateTests(unittest.TestCase):
             exe=original/"LongScan.exe";exe.write_bytes(b"original executable")
             (original/"_internal"/"data.dll").write_bytes(b"old library")
             (original/"important.pdf").write_bytes(b"my document")
-            release=u.parse_release(metadata(),"0.1.5")
+            release=replace(u.parse_release(metadata(),"0.1.5"),signed=True,digest="0"*64)
             with patch.object(u,"download",side_effect=lambda release,dest:archive(dest)), \
                  patch.object(u,"smoke") as smoke, patch.object(u,"launch") as launch, \
                  patch.object(u,"policy",return_value=u.Policy()):
@@ -121,7 +122,7 @@ class UpdateTests(unittest.TestCase):
             root=Path(td)/"state"
             original=Path(td)/"external";(original/"_internal").mkdir(parents=True)
             exe=original/"LongScan.exe";exe.write_bytes(b"old")
-            release=u.parse_release(metadata(),"0.1.5")
+            release=replace(u.parse_release(metadata(),"0.1.5"),signed=True,digest="0"*64)
             with patch.object(u,"download",side_effect=lambda r,dest:archive(dest)), \
                  patch.object(u,"smoke"),patch.object(u,"launch",side_effect=RuntimeError("closed")), \
                  patch.object(u,"policy",return_value=u.Policy()):
@@ -133,7 +134,7 @@ class UpdateTests(unittest.TestCase):
     def test_failed_smoke_never_activates(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td)/"state"
-            r=u.parse_release(metadata(),"0.1.5")
+            r=replace(u.parse_release(metadata(),"0.1.5"),signed=True,digest="0"*64)
             with patch.object(u,"download",side_effect=lambda r,dest:archive(dest)), \
                  patch.object(u,"smoke",side_effect=RuntimeError("bad executable")), \
                  patch.object(u,"launch") as launch,patch.object(u,"policy",return_value=u.Policy()):
@@ -150,8 +151,9 @@ class UpdateTests(unittest.TestCase):
             self.assertTrue(u.auto_due(td,now=200,startup=True))
             self.assertTrue(u.auto_due(td,now=86501))
             u.update_settings(td,auto_check=False)
-            self.assertFalse(u.auto_due(td,now=999999))
-            self.assertFalse(u.auto_due(td,now=999999,startup=True))
+            # Legacy persisted preference is ignored in 0.2.2.
+            self.assertTrue(u.auto_due(td,now=999999))
+            self.assertTrue(u.auto_due(td,now=999999,startup=True))
             u.update_settings(td,auto_check=True)
             with patch.object(u,"policy",return_value=u.Policy("manual")):
                 self.assertFalse(u.auto_due(td,now=999999,startup=True))

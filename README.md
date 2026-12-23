@@ -2,9 +2,11 @@
 
 **Scan beyond your scanner's limits.**
 
+By Jay Amiel Ajoc · [fb@geemeal.com](mailto:fb@geemeal.com)
+
 LongScan is a free, software-only Windows desktop app designed for stitching two overlapping flatbed scans into a complete long-format document. It was conceived for users of A4 scanners who need to scan Philippine long bond paper (8.5 × 13 inches), US legal (8.5 × 14 inches), and other formats without buying new hardware.
 
-## v0.2.1 – PDF size and quality controls
+## v0.2.2 – Signed updates and minimum supported version
 
 - Local Windows Image Acquisition (WIA) scanner detection and scanning, using your installed vendor scanner driver.
 - Local eSCL/AirScan discovery via mDNS and manual private IPv4 address checks (experimental). No broad network port sweep.
@@ -16,7 +18,7 @@ LongScan is a free, software-only Windows desktop app designed for stitching two
 - Review, page ordering, and multipage PDF export with standard or custom paper sizes.
 - Import an existing PDF, append more scans or PDFs, and export a new combined document without recompressing imported pages.
 - Local processing: no account, telemetry, or document upload.
-- Check for new stable releases at startup, install with confirmation and retain the working copy for automatic failure recovery. Optional administrator update policy.
+- Publisher-signed update manifests, startup and daily checks, and a minimum supported version for essential updates. New captures and imports pause only after a verified mandatory update is detected; existing work remains exportable. Optional administrator update policy.
 - PDF export quality presets: High, Balanced and Small file. Imported PDF pages remain unchanged.
 
 **Physically tested:** Epson L3160 Series over Wi-Fi via WIA (initial version). Other Epson models and other brands, including Brother, Canon and HP, have not yet been physically tested. LongScan is designed to work across brands through standard scanner interfaces, but neither driver availability nor direct scanning on any particular untested model is guaranteed. It does not replace a dedicated long-document scanner, increase the glass size or recover unseen content. It helps you get more use out of an existing flatbed by stitching captures.
@@ -34,7 +36,7 @@ If automatic detection fails, use **Find more (NAPS2)** or capture both portions
 
 ## Download / run
 
-Download [**LongScan-Windows.zip**](https://github.com/geeameal/LongScan/releases/latest/download/LongScan-Windows.zip) from the latest GitHub release. **Extract the entire ZIP** with Windows Extract All. Open the extracted `LongScan` folder and launch `LongScan.exe`. Keep the `_internal` folder beside the executable. v0.1.4 and later use a portable folder instead of a self-extracting executable to avoid the startup extraction error reported for v0.1.3. If a release is still being built, check [Actions](https://github.com/geeameal/LongScan/actions) for the latest successful Windows artifact (GitHub sign-in may be required for artifacts); extract the enclosed portable ZIP as well. The executable is unsigned; use builds from this repository or inspect/build the source yourself.
+Download [**LongScan-Windows.zip**](https://github.com/geeameal/LongScan/releases/latest/download/LongScan-Windows.zip) from the latest GitHub release. **Extract the entire ZIP** with Windows Extract All. Open the extracted `LongScan` folder and launch `LongScan.exe`. Keep the `_internal` folder beside the executable. v0.1.4 and later use a portable folder instead of a self-extracting executable to avoid the startup extraction error reported for v0.1.3. If a release is still being built, check [Actions](https://github.com/geeameal/LongScan/actions) for the latest successful Windows artifact (GitHub sign-in may be required for artifacts); extract the enclosed portable ZIP as well. The Windows executable is not Authenticode-signed. Official release ZIPs include a publisher-signed update manifest from v0.2.2 onward; use the Releases download or inspect/build the source yourself.
 
 Alternatively, install Python 3.11 (64-bit), download/clone this repo, then double-click `start.bat`. Or run:
 
@@ -48,11 +50,11 @@ If your printer is connected via Wi-Fi, install the manufacturer's **scanner dri
 
 ## Updates and enterprise deployment
 
-Starting with v0.2.1, the portable Windows app checks the official GitHub release on each startup (when enabled), plus daily while it remains open, and offers an update when available. **Updates → Check for updates** checks on demand. Export your current document before accepting the restart. Manual rollback has been removed from the Updates menu; the previous working copy is retained for failure recovery. Older already-distributed copies cannot be remotely disabled. No forced installation is performed, and scanning works offline.
+Starting with v0.2.2, the portable Windows app checks for signed stable releases on startup and daily while open, subject to administrator policy. **Updates → Check for updates** checks on demand. Optional updates can be declined. If the signed minimum supported version is newer than the running version, new scans and imports pause until the update is installed; existing captures and queued pages can still be edited and exported. Export your current document before accepting a restart. If the check or installation fails, the app does not impose a scanning lock. Windows offline processing remains available. Older already-distributed copies cannot be remotely disabled.
 
 Users of v0.1.4 or earlier must manually download and extract v0.1.5 or later once. The permanent ZIP download link above stays unchanged across releases. The original updater-aware executable acts as a launcher for later managed versions.
 
-See the [update and administrator guide](docs/UPDATES.md) for policy, integrity verification, per-user storage, offline deployment, and recovery. The updater verifies HTTPS downloads and SHA-256 checksums; releases are not yet independently publisher-signed.
+See the [update and administrator guide](docs/UPDATES.md) for policy, integrity verification, per-user storage, offline deployment, and recovery. The updater verifies a pinned Ed25519 publisher signature, HTTPS downloads and SHA-256 checksums. v0.2.2 is the trust bridge from earlier copies; the Windows executable itself is not Authenticode-signed.
 
 ## Illustrated quick start
 
@@ -108,6 +110,6 @@ python -m PyInstaller --noconfirm --clean --onedir --windowed --name LongScan --
 - `longscan/updates.py`: release checking, portable update verification and failure recovery
 - `tests/`: synthetic algorithm and mocked-provider tests
 
-Roadmap: hardware validation, wider Windows driver support, fine skew correction, OCR, publisher-signed updates and installer, and later Android compatibility.
+Roadmap: hardware validation, wider Windows driver support, fine skew correction, OCR, Authenticode-signed Windows installer, and later Android compatibility.
 
 MIT licensed. Use of scanner brands here indicates intended compatibility, not affiliation or endorsement.

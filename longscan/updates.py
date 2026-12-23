@@ -2,9 +2,9 @@
 
 Updates are installed side by side, not over running files. Existing portable
 launchers from v0.1.5 onward follow the active version in LocalAppData.
-The published SHA-256 is integrity verification, not a publisher signature.
+New releases require an Ed25519-signed manifest binding the ZIP hash and minimum version.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from contextlib import contextmanager
 import hashlib
@@ -21,6 +21,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+
+from . import release_trust as trust
 
 REPO = "geeameal/LongScan"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -50,6 +52,8 @@ class Release:
     checksum_url: str
     size: int
     digest: str | None = None
+    required: bool = False
+    signed: bool = False
 
 
 @dataclass(frozen=True)
@@ -135,7 +139,7 @@ def update_settings(root, **changes):
 def auto_due(root, now=None, *, startup=False):
     p = policy()
     data = settings(root)
-    if p.mode != "notify" or data.get("auto_check", True) is False:
+    if p.mode != "notify":
         return False
     if startup:
         return True
@@ -215,7 +219,20 @@ def check_update(current, rules=None):
     rules = rules or policy()
     if rules.mode == "disabled":
         return None
-    return parse_release(json.loads(_small_download(API, MAX_METADATA)), current, rules)
+    metadata=json.loads(_small_download(API, MAX_METADATA))
+    release=parse_release(metadata,current,rules)
+    if release is None:
+        return None
+    # Only the pinned publisher key authorizes future downloads and mandatory
+    # policy. A missing/invalid manifest is a failed check, not a scan lock.
+    manifest_url=f"{RELEASES}/download/v{release.version}/{trust.MANIFEST_NAME}"
+    matches=[a for a in metadata.get("assets",[]) if isinstance(a,dict)
+             and a.get("name")==trust.MANIFEST_NAME]
+    if len(matches)!=1 or matches[0].get("browser_download_url")!=manifest_url:
+        raise ValueError("This release has no trusted publisher-signed manifest.")
+    payload=trust.verify_manifest(_small_download(manifest_url,16384),release.version,release.size,release.digest)
+    required=version_key(current)<version_key(payload["minimum_supported_version"])
+    return replace(release,digest=payload["sha256"],required=required,signed=True)
 
 
 def download(release, target):
@@ -431,6 +448,8 @@ def install_and_launch(release, current, current_exe, root):
     rules = policy()
     if rules.mode == "disabled" or (rules.max_version and version_key(release.version) > version_key(rules.max_version)):
         raise RuntimeError("This update is restricted by the administrator's policy.")
+    if not release.signed or not release.digest:
+        raise ValueError("The release must have a verified publisher signature before installation.")
     if version_key(release.version) <= version_key(current):
         raise ValueError("Only a newer stable release can be installed.")
     with _installation_lock(root):

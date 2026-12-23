@@ -4,6 +4,7 @@ import queue
 import sys
 import time
 import threading
+import webbrowser
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
@@ -54,11 +55,12 @@ class LongScanApp:
         self.update_results=queue.Queue()
         self.update_check_running=False
         self.pending_update=None
-        self.auto_update=tk.BooleanVar(value=True)
+        self.required_update=None
+        self.capture_buttons=[]
+        self.required_text=tk.StringVar(value="")
         if updates.portable_available():
             try:
                 self.update_root=updates.data_root()
-                self.auto_update.set(updates.settings(self.update_root).get("auto_check", True) is not False)
             except Exception:
                 self.update_root=None
         self._configure_style()
@@ -74,6 +76,9 @@ class LongScanApp:
         if getattr(self,"update_installing",False):
             messagebox.showinfo("Update in progress","Keep LongScan open while the new version is verified.",parent=self.root)
             return
+        if self.required_update is not None and (self.pages or self.top is not None or self.bottom is not None):
+            if not messagebox.askyesno("Exit LongScan","Unsaved scans or queued pages will be lost. Exit anyway?",parent=self.root):
+                return
         self.root.destroy()
 
     def _build_update_menu(self):
@@ -81,42 +86,31 @@ class LongScanApp:
         menu=tk.Menu(bar,tearoff=False)
         bar.add_cascade(label="Updates",menu=menu)
         menu.add_command(label="Check for updates",command=self._check_updates)
-        menu.add_checkbutton(label="Check automatically on startup",variable=self.auto_update,
-                             command=self._set_auto_update)
         menu.add_separator()
         menu.add_command(label="Update information",command=self._update_info)
         self.update_menu=menu
         self.root.configure(menu=bar)
         if self.update_root is None or updates.policy().mode=="disabled":
-            for index in (0,1):menu.entryconfigure(index,state="disabled")
-        elif updates.policy().mode=="manual":
-            menu.entryconfigure(1,state="disabled")
+            menu.entryconfigure(0,state="disabled")
 
     def _update_info(self):
         rules=updates.policy()
-        policy_description={"notify":"Automatic checks run on startup and periodically; installation always requires confirmation.",
+        policy_description={"notify":"Automatic checks run on startup and periodically. Verified mandatory releases pause new scans; installation requires confirmation.",
                             "manual":"Administrator policy: manual checks only.",
                             "disabled":"Administrator policy: self-updates disabled."}[rules.mode]
         info=f"LongScan {__version__}\n\n{policy_description}"
         if rules.max_version:
             info+=f"\nApproved through version {rules.max_version}."
-        info+="\n\nUpdates use the official GitHub Releases, a checked SHA-256 manifest, and a launch self-test. Releases are not yet publisher-signed."
+        info+="\n\nUpdates use the official GitHub Releases, a pinned Ed25519 publisher signature, SHA-256 verification, and a launch self-test. The Windows EXE is not Authenticode-signed."
         if self.update_root is None:
             info+="\n\nIn-app updates are available in the official portable Windows release when running as a standard (non-elevated) user."
         else:
             info+=f"\n\nManaged versions: {self.update_root / 'versions'}"
         messagebox.showinfo("LongScan updates",info,parent=self.root)
 
-    def _set_auto_update(self):
-        if self.update_root is None or updates.policy().mode!="notify":return
-        try:
-            updates.update_settings(self.update_root,auto_check=bool(self.auto_update.get()))
-        except Exception as exc:
-            messagebox.showerror("Update settings",str(exc),parent=self.root)
-
     def _auto_update_check(self,startup=False):
         self.root.after(3600000,self._auto_update_check)
-        if self.update_root is not None and self.auto_update.get():
+        if self.update_root is not None:
             try:
                 if updates.auto_due(self.update_root,startup=startup):
                     self._check_updates(automatic=True)
@@ -155,20 +149,50 @@ class LongScanApp:
                 release,error,automatic=self.update_results.get_nowait()
                 self.update_check_running=False
                 if error:
+                    self.pending_update=None
+                    self._set_required_update(None)
                     if not automatic:self.status.set("Update check unavailable. Offline scanning is ready.")
                     if not automatic:messagebox.showwarning("Update check","Could not check for updates. LongScan still works offline.\n\n"+error,parent=self.root)
                 elif release:
+                    self._set_required_update(release if release.required and release.signed else None)
                     if not automatic:self.status.set("A new LongScan update is available.")
                     self.pending_update=release
-                elif not automatic:
-                    self.status.set("No newer approved stable release found.")
-                    messagebox.showinfo("Updates","No newer approved stable release was found.",parent=self.root)
+                else:
+                    self.pending_update=None
+                    self._set_required_update(None)
+                    if not automatic:
+                        self.status.set("No newer approved stable release found.")
+                        messagebox.showinfo("Updates","No newer approved stable release was found.",parent=self.root)
         except queue.Empty:pass
         if self.pending_update is not None and not self.busy:
             release=self.pending_update
             self.pending_update=None
             self._offer_update(release)
         self.root.after(250,self._poll_updates)
+
+    def _set_required_update(self,release):
+        # A lock is session-local, only after live verification. Offline/error
+        # checks and failed installations cannot permanently disable scanning.
+        if release is not None and not (release.required and release.signed):
+            release=None
+        self.required_update=release
+        for button in self.capture_buttons:
+            button.configure(state="disabled" if release else "normal")
+        if release:
+            self.required_text.set(f"LongScan {release.version} required. New scans paused; review and export existing work.")
+            self.required_banner.pack(fill="x",padx=14,pady=(2,4),before=self.outer)
+        else:
+            self.required_banner.pack_forget()
+
+    def _required_install(self):
+        if self.required_update is not None and not self.busy:
+            self._offer_update(self.required_update)
+
+    def _new_input_allowed(self):
+        if self.required_update is None:
+            return True
+        self.status.set("Update required: save existing pages and install the verified release.")
+        return False
 
     def _safe_restart(self):
         if self.busy:
@@ -183,10 +207,13 @@ class LongScanApp:
     def _offer_update(self,release):
         rules=updates.policy()
         if rules.mode=="disabled" or (rules.max_version and updates.version_key(release.version)>updates.version_key(rules.max_version)):
+            self._set_required_update(None)
             return
         size=release.size/(1024*1024)
-        if not messagebox.askyesno("LongScan update available",
-            f"LongScan {release.version} is available ({size:.0f} MB).\n\nDownload, verify and restart into the new version? The current working copy is retained for recovery if installation fails. The release is checksum-verified but not publisher-signed.",
+        title="LongScan update required" if release.required else "LongScan update available"
+        details=("New captures and imports are paused. Choose No to finish reviewing and exporting existing work, then install the update or exit. " if release.required else "")
+        if not messagebox.askyesno(title,
+            f"LongScan {release.version} is available ({size:.0f} MB).\n\n{details}Download, verify publisher signature and restart into the new version? The current working copy is retained for recovery if installation fails.",
             parent=self.root):return
         if not self._safe_restart():return
         self.update_installing=True
@@ -224,6 +251,14 @@ class LongScanApp:
         s.configure("TEntry",padding=4)
         s.configure("TSpinbox",padding=4)
 
+    def _open_contact(self,event=None):
+        try:
+            if webbrowser.open("mailto:fb@geemeal.com"):
+                return
+        except Exception:
+            pass
+        messagebox.showinfo("Contact LongScan","Email: fb@geemeal.com",parent=self.root)
+
     def _panel(self,parent,title):
         frame=ttk.Frame(parent,style="Panel.TFrame",padding=12)
         frame.pack(fill="x",pady=(0,8))
@@ -236,12 +271,27 @@ class LongScanApp:
     def _build(self):
         header=ttk.Frame(self.root,padding=(18,12,18,5)); header.pack(fill="x")
         ttk.Label(header,text="LongScan",style="Title.TLabel").pack(side="left")
-        ttk.Label(header,text="Scan beyond your scanner's limits",foreground=MUTED).pack(side="left",padx=16,pady=(8,0))
+        identity=ttk.Frame(header)
+        identity.pack(side="left",padx=16)
+        ttk.Label(identity,text="Scan beyond your scanner's limits",foreground=MUTED).pack(anchor="w")
+        credit=ttk.Frame(identity)
+        credit.pack(anchor="w")
+        ttk.Label(credit,text="by Jay Amiel Ajoc",foreground=MUTED).pack(side="left")
+        self.contact_link=ttk.Label(credit,text="fb@geemeal.com",foreground=BLUE,
+                                    font=("Segoe UI",9,"underline"),cursor="hand2",takefocus=True)
+        self.contact_link.pack(side="left",padx=(7,0))
+        self.contact_link.bind("<Button-1>",self._open_contact)
+        self.contact_link.bind("<Return>",self._open_contact)
+        self.contact_link.bind("<space>",self._open_contact)
         self.progress=ttk.Progressbar(header,mode="indeterminate",length=120)
         self.progress.pack(side="right")
         footer=ttk.Frame(self.root,padding=(16,5));footer.pack(side="bottom",fill="x")
         ttk.Label(footer,textvariable=self.status,wraplength=1000).pack(side="left")
+        self.required_banner=tk.Frame(self.root,bg="#fff1d6",padx=10,pady=7)
+        tk.Label(self.required_banner,textvariable=self.required_text,bg="#fff1d6",fg="#784800",wraplength=700,anchor="w",justify="left").pack(side="left",fill="x",expand=True)
+        ttk.Button(self.required_banner,text="Install required update",command=self._required_install).pack(side="right")
         outer=ttk.Frame(self.root,padding=(14,2,14,4));outer.pack(fill="both",expand=True)
+        self.outer=outer
         left=ttk.Frame(outer,width=410);left.pack(side="left",fill="y",padx=(0,12))
         # Compact scrolling control pane for small laptop screens.
         scroll=tk.Canvas(left,bg=BG,width=390,highlightthickness=0)
@@ -284,8 +334,10 @@ class LongScanApp:
         for kind,v in (("Top",self.top_status),("Bottom",self.bottom_status)):
             row=ttk.Frame(panel,style="Panel.TFrame");row.pack(fill="x",pady=2)
             ttk.Label(row,text=kind,style="Panel.TLabel",width=8).pack(side="left")
-            ttk.Button(row,text="Scan",command=lambda k=kind:self.capture(k)).pack(side="left")
-            ttk.Button(row,text="Import",command=lambda k=kind:self.import_image(k)).pack(side="left",padx=4)
+            scan_button=ttk.Button(row,text="Scan",command=lambda k=kind:self.capture(k))
+            scan_button.pack(side="left");self.capture_buttons.append(scan_button)
+            import_button=ttk.Button(row,text="Import",command=lambda k=kind:self.import_image(k))
+            import_button.pack(side="left",padx=4);self.capture_buttons.append(import_button)
             ttk.Button(row,text="Rotate 90°",command=lambda k=kind:self.rotate(k)).pack(side="left")
             self._label(panel,var=v).pack(anchor="w",padx=(2,0))
 
@@ -334,7 +386,8 @@ class LongScanApp:
         page_heading=ttk.Frame(page_panel,style="Panel.TFrame");page_heading.pack(fill="x")
         self.page_count=tk.StringVar(value="PDF pages (0)")
         ttk.Label(page_heading,textvariable=self.page_count,style="Heading.TLabel").pack(side="left")
-        ttk.Button(page_heading,text="Import PDF",command=self.open_pdf).pack(side="right")
+        pdf_import=ttk.Button(page_heading,text="Import PDF",command=self.open_pdf)
+        pdf_import.pack(side="right");self.capture_buttons.append(pdf_import)
         queue_frame=ttk.Frame(page_panel,style="Panel.TFrame");queue_frame.pack(fill="x",pady=5)
         self.page_list=tk.Listbox(queue_frame,height=4,selectmode="browse",font=("Segoe UI",10),exportselection=False,bg="white",fg=NAVY,highlightthickness=1,highlightbackground="#cbd5e1")
         page_scroll=ttk.Scrollbar(queue_frame,orient="vertical",command=self.page_list.yview)
@@ -385,7 +438,10 @@ class LongScanApp:
                 done,result,error=self.q.get_nowait()
                 self.busy=False;self.progress.stop()
                 if error:
+                    was_installing=getattr(self,"update_installing",False)
                     self.update_installing=False
+                    if was_installing:
+                        self._set_required_update(None)
                     popup=getattr(self,"update_popup",None)
                     if popup is not None and popup.winfo_exists():popup.destroy()
                     self.status.set("Operation failed. "+error)
@@ -458,12 +514,13 @@ class LongScanApp:
         self._run("Checking scanner capabilities…",lambda:scanners.check_escl(value),done)
 
     def capture(self,kind):
-        if self.busy:return
+        if self.busy or not self._new_input_allowed():return
         idx=self.device_box.current()
         if idx<0:
             messagebox.showinfo("Select scanner","Discover and select a scanner, or import scanned images.");return
         if not messagebox.askokcancel("Ready to scan",f"Place the {kind.lower()} portion of the document on the flatbed, close the lid gently, and press OK."):
             return
+        if not self._new_input_allowed():return
         dev=self.devices[idx];dpi=int(self.dpi.get())
         if dev.provider.startswith("NAPS2 "):
             console,area=self.bridge_console,self.bridge_area.get()
@@ -473,9 +530,9 @@ class LongScanApp:
         self._run(f"Scanning {kind.lower()} portion at requested {dpi} DPI…",task,lambda im:self._set_scan(kind,im))
 
     def import_image(self,kind):
-        if self.busy:return
+        if self.busy or not self._new_input_allowed():return
         path=filedialog.askopenfilename(title=f"Import {kind.lower()} scan",filetypes=[("Scans","*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.pdf"),("Images","*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp"),("Single-page PDF","*.pdf"),("All files","*.*")])
-        if path:
+        if path and self._new_input_allowed():
             dpi=int(self.dpi.get())
             self._run("Loading scan…",lambda:core.load_capture(path,dpi),lambda im:self._set_scan(kind,im))
 
@@ -637,9 +694,9 @@ class LongScanApp:
         ca.bind("<B1-Motion>",lambda e:ca.scan_dragto(e.x,e.y,gain=1))
 
     def open_pdf(self):
-        if self.busy:return
+        if self.busy or not self._new_input_allowed():return
         path=filedialog.askopenfilename(title="Import existing PDF",filetypes=[("PDF document","*.pdf")])
-        if not path:return
+        if not path or not self._new_input_allowed():return
         def done(pages):
             start=len(self.pages)
             self.pages.extend(pages)
