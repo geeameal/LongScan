@@ -58,4 +58,4 @@ To publish a new release:
 3. Push to the main branch. Tests, extracted-package smoke tests and signing must succeed before GitHub Releases is created.
 4. Verify the official release includes `LongScan-Windows.zip`, `LongScan-Windows.zip.sha256` and `LongScan-update.json`. Test on a real Windows/scanner installation.
 
-A mandatory release can be enforced only by copies that implement signature verification and the gate, and only when they successfully check the release. The v0.2.2 rollout sets the minimum to 0.2.2; a subsequent v0.2.3 mandatory release can exercise the gate in v0.2.2.
+A mandatory release can be enforced only by copies that implement signature verification and the gate, and only when they successfully check the release. The v0.2.2 trust-bridge release set the minimum to 0.2.2. The v0.2.3 release raises the minimum to 0.2.3 to exercise the mandatory-update gate in v0.2.2.

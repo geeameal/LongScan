@@ -6,7 +6,9 @@ By Jay Amiel Ajoc · [fb@geemeal.com](mailto:fb@geemeal.com)
 
 LongScan is a free, software-only Windows desktop app designed for stitching two overlapping flatbed scans into a complete long-format document. It was conceived for users of A4 scanners who need to scan Philippine long bond paper (8.5 × 13 inches), US legal (8.5 × 14 inches), and other formats without buying new hardware.
 
-## v0.2.2 – Signed updates and minimum supported version
+## v0.2.3 – Mandatory signed update rollout
+
+This release sets the signed minimum supported version to 0.2.3, so v0.2.2 clients pause new scans and imports after verifying the required update. Existing work can still be reviewed and exported. The scanning and PDF features are unchanged.
 
 - Local Windows Image Acquisition (WIA) scanner detection and scanning, using your installed vendor scanner driver.
 - Local eSCL/AirScan discovery via mDNS and manual private IPv4 address checks (experimental). No broad network port sweep.

@@ -1,6 +1,6 @@
 # LongScan: illustrated user guide
 
-LongScan combines overlapping scans of a single long sheet into a full-page image and exports one or more pages to PDF. This guide describes **LongScan v0.2.2 for Windows**.
+LongScan combines overlapping scans of a single long sheet into a full-page image and exports one or more pages to PDF. This guide describes **LongScan v0.2.3 for Windows**.
 
 ## 1. Download and open
 

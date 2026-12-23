@@ -59,7 +59,7 @@ def ui_smoke_test():
         labels=[app.update_menu.entrycget(i,"label") for i in range(app.update_menu.index("end")+1)
                 if app.update_menu.type(i) in ("command","checkbutton")]
         assert all("roll back" not in label.lower() and "check automatically" not in label.lower() for label in labels)
-        required=updates.Release("0.2.3","https://github.com","https://github.com",100,"0"*64,required=True,signed=True)
+        required=updates.Release("0.2.4","https://github.com","https://github.com",100,"0"*64,required=True,signed=True)
         app._set_required_update(required)
         assert not app._new_input_allowed() and all(str(b.cget("state"))=="disabled" for b in app.capture_buttons)
         app._set_required_update(None)
