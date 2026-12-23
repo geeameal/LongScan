@@ -132,11 +132,13 @@ def update_settings(root, **changes):
     _write_json(Path(root) / "update-settings.json", data)
 
 
-def auto_due(root, now=None):
+def auto_due(root, now=None, *, startup=False):
     p = policy()
     data = settings(root)
     if p.mode != "notify" or data.get("auto_check", True) is False:
         return False
+    if startup:
+        return True
     try:
         elapsed = (time.time() if now is None else now) - float(data.get("last_check", 0))
         return elapsed >= 86400 or elapsed < 0
@@ -454,28 +456,6 @@ def install_and_launch(release, current, current_exe, root):
         except Exception:
             _write_json(Path(root) / "active-version.json", old)
             raise
-
-
-def rollback_and_launch(current, root):
-    if policy().mode == "disabled":
-        raise RuntimeError("Updates are managed by the administrator.")
-    with _installation_lock(root):
-        old = active_state(root)
-        previous = old.get("previous")
-        exe = installed_exe(root, previous)
-        if exe is None or previous == current:
-            raise RuntimeError("No previous managed version is available.")
-        maximum = policy().max_version
-        if maximum and version_key(previous) > version_key(maximum):
-            raise RuntimeError("The previous version exceeds the administrator's approved version.")
-        _activate(root, previous, current)
-        try:
-            launch(exe)
-        except Exception:
-            _write_json(Path(root) / "active-version.json", old)
-            raise
-        try:update_settings(root, skipped_version=current)
-        except OSError:pass
 
 
 def redirect_if_needed(current, current_exe, root):

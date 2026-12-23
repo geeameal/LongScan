@@ -4,9 +4,9 @@
 
 1. Download the [latest portable ZIP](https://github.com/geeameal/LongScan/releases/latest/download/LongScan-Windows.zip) and extract the entire folder. Versions before 0.1.5 need this one-time manual upgrade.
 2. Run LongScan.exe as a normal Windows user, not as administrator. Keep the original launcher and its _internal folder intact.
-3. Open **Updates → Check for updates** at any time. When enabled, automatic checks run on startup if a day has elapsed, and periodically while the app stays open.
+3. Open **Updates → Check for updates** at any time. When enabled, automatic checks run on every startup (v0.2.1 onward), and daily while the app stays open. v0.2.0 and earlier check only once per day.
 4. Read the notification and decide whether to download the newer release. Finish scanning and export any unsaved documents before accepting the restart. The app downloads the official release ZIP and verifies it, prepares a separate folder, then tests and starts the new version. The original portable folder is not overwritten.
-5. If needed, select **Updates → Roll back to previous version**. Only versions managed by this updater can be rolled back. The automatic notification for the rolled-back version is suppressed; a manual check can still reinstall it.
+5. The manual rollback menu was removed in v0.2.1. A failed installation leaves the working version available. Earlier binaries remain usable; this is not a forced-upgrade or remote-disable mechanism.
 
 Automatic checking can be switched off in the Updates menu. LongScan continues to scan and process PDFs offline; an internet connection is needed only for update checks and downloads. Update requests go to GitHub; they do not upload scanned documents or require a LongScan account.
 
@@ -31,9 +31,9 @@ An IT administrator can create `%ProgramData%\LongScan\update-policy.json` befor
 }
 ```
 
-- `notify`: allow daily notification and manual checks (default).
+- `notify`: allow startup/daily notification and manual checks (default).
 - `manual`: allow only manual checks and user-confirmed installation.
-- `disabled`: disable in-app checks, updates, rollback and managed-version redirection.
+- `disabled`: disable in-app checks, updates and managed-version redirection.
 - Optional `max_version`: refuse updates and managed redirection beyond this stable version. If the newest release is above this cap, LongScan will not offer it. It does not search for older approved releases or forcibly downgrade installed copies.
 
 Invalid policy files disable self-updates. This policy is cooperative, not a Windows application-control or security boundary; use organizational access controls and software-deployment policies to enforce approved software versions. Restart LongScan after changing policy. For controlled deployment, test on representative devices and use a manually verified release before enabling updates.

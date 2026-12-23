@@ -296,15 +296,35 @@ def load_capture(path, dpi=300):
     return pages[0][0].preview(dpi=dpi,max_side=9000)
 
 
-def _scan_pdf(image, paper, quality):
+# (JPEG quality, maximum effective DPI). High keeps the captured resolution.
+EXPORT_PRESETS = {
+    "High quality (original resolution)": (92, None),
+    "Balanced (up to 200 DPI)": (82, 200),
+    "Small file (up to 150 DPI)": (65, 150),
+}
+
+
+def _scan_pdf(image, paper, quality, max_dpi=None):
     """Build one newly scanned page without cropping, respecting paper size."""
     stream = io.BytesIO()
     w, h = paper[0]*72, paper[1]*72
     pdf = canvas.Canvas(stream, pagesize=(w,h), pageCompression=1)
     im = image.convert("RGB")
     s = min(w/im.width,h/im.height)
+    if max_dpi is not None:
+        ratio = min(1., max_dpi*s/72)
+        if ratio<1:
+            im=im.resize((max(1,round(im.width*ratio)),max(1,round(im.height*ratio))),
+                         Image.Resampling.LANCZOS)
+            s=min(w/im.width,h/im.height)
     buf = io.BytesIO()
-    im.save(buf,format="JPEG",quality=quality,subsampling=0,optimize=True)
+    try:
+        im.save(buf,format="JPEG",quality=quality,subsampling=0,optimize=True)
+    except OSError:
+        # Some Pillow/libjpeg builds cannot optimize very large or noisy
+        # images into a memory buffer. Preserve the preset and retry safely.
+        buf=io.BytesIO()
+        im.save(buf,format="JPEG",quality=quality,subsampling=0,optimize=False)
     buf.seek(0)
     pdf.drawImage(ImageReader(buf),(w-im.width*s)/2,(h-im.height*s)/2,im.width*s,im.height*s)
     pdf.showPage()
@@ -313,7 +333,7 @@ def _scan_pdf(image, paper, quality):
     return stream
 
 
-def export_pdf(pages, path, quality=92):
+def export_pdf(pages, path, quality=92, *, preset=None):
     """Export queued scans and original PDF pages in their selected order.
 
     Imported page objects are copied, not rendered or recompressed. This is a
@@ -321,6 +341,11 @@ def export_pdf(pages, path, quality=92):
     """
     if not pages:
         raise ValueError("Add at least one reviewed page first.")
+    max_dpi=None
+    if preset is not None:
+        if preset not in EXPORT_PRESETS:
+            raise ValueError("Unknown PDF export quality preset.")
+        quality,max_dpi=EXPORT_PRESETS[preset]
     dest = Path(path)
     if dest.suffix.lower() != ".pdf":
         dest = dest.with_suffix(".pdf")
@@ -334,7 +359,7 @@ def export_pdf(pages, path, quality=92):
                 sources[key] = PdfReader(io.BytesIO(image.data))
             writer.add_page(sources[key].pages[image.index])
         else:
-            reader = PdfReader(_scan_pdf(image, paper, quality))
+            reader = PdfReader(_scan_pdf(image, paper, quality, max_dpi))
             writer.add_page(reader.pages[0])
     # Write atomically so a failed export cannot truncate an existing PDF.
     fd, tmp = tempfile.mkstemp(prefix=".longscan-", suffix=".pdf", dir=dest.parent)

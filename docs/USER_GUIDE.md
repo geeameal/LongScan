@@ -1,6 +1,6 @@
 # LongScan: illustrated user guide
 
-LongScan combines overlapping scans of a single long sheet into a full-page image and exports one or more pages to PDF. This guide describes **LongScan v0.2.0 for Windows**.
+LongScan combines overlapping scans of a single long sheet into a full-page image and exports one or more pages to PDF. This guide describes **LongScan v0.2.1 for Windows**.
 
 ## 1. Download and open
 
@@ -93,7 +93,7 @@ You should now see **PDF pages (4)**. Scroll the page list if needed. For docume
 
 Select a queued page to review it, **Move up** or **Move down** to reorder it, or **Remove** to delete it from the queue. If a paper is missing its bottom, remove it and rescan.
 
-Click **Export PDF** once, choose the filename and folder, then open the finished PDF to verify all four pages. The page queue lives in memory; export before closing LongScan.
+Choose **PDF quality**: High quality (original resolution), Balanced (up to 200 DPI), or Small file (up to 150 DPI). Smaller presets use stronger JPEG compression and downsample only new scans when necessary. Imported PDF pages are copied unchanged. Click **Export PDF** once, choose the filename and folder, then open the finished PDF to verify all four pages and see the reported file size. Choose High for documents with very small text, stamps or signatures. The page queue lives in memory; export before closing LongScan.
 
 ## 7. Reopen a PDF and append additional pages (v0.1.2+)
 

@@ -4,7 +4,7 @@
 
 LongScan is a free, software-only Windows desktop app designed for stitching two overlapping flatbed scans into a complete long-format document. It was conceived for users of A4 scanners who need to scan Philippine long bond paper (8.5 × 13 inches), US legal (8.5 × 14 inches), and other formats without buying new hardware.
 
-## v0.2.0 – smart document enhancement
+## v0.2.1 – PDF size and quality controls
 
 - Local Windows Image Acquisition (WIA) scanner detection and scanning, using your installed vendor scanner driver.
 - Local eSCL/AirScan discovery via mDNS and manual private IPv4 address checks (experimental). No broad network port sweep.
@@ -16,7 +16,8 @@ LongScan is a free, software-only Windows desktop app designed for stitching two
 - Review, page ordering, and multipage PDF export with standard or custom paper sizes.
 - Import an existing PDF, append more scans or PDFs, and export a new combined document without recompressing imported pages.
 - Local processing: no account, telemetry, or document upload.
-- Check for new stable releases, install with confirmation and roll back to the previous managed version. Optional administrator update policy.
+- Check for new stable releases at startup, install with confirmation and retain the working copy for automatic failure recovery. Optional administrator update policy.
+- PDF export quality presets: High, Balanced and Small file. Imported PDF pages remain unchanged.
 
 **Physically tested:** Epson L3160 Series over Wi-Fi via WIA (initial version). Other Epson models and other brands, including Brother, Canon and HP, have not yet been physically tested. LongScan is designed to work across brands through standard scanner interfaces, but neither driver availability nor direct scanning on any particular untested model is guaranteed. It does not replace a dedicated long-document scanner, increase the glass size or recover unseen content. It helps you get more use out of an existing flatbed by stitching captures.
 
@@ -47,7 +48,7 @@ If your printer is connected via Wi-Fi, install the manufacturer's **scanner dri
 
 ## Updates and enterprise deployment
 
-Starting with v0.1.5, the portable Windows app checks the official GitHub release at most once per day and offers an update when available. **Updates → Check for updates** checks on demand. Export your current document before accepting the restart. The previous managed release remains available through **Updates → Roll back to previous version**. No forced installation is performed, and scanning works offline.
+Starting with v0.2.1, the portable Windows app checks the official GitHub release on each startup (when enabled), plus daily while it remains open, and offers an update when available. **Updates → Check for updates** checks on demand. Export your current document before accepting the restart. Manual rollback has been removed from the Updates menu; the previous working copy is retained for failure recovery. Older already-distributed copies cannot be remotely disabled. No forced installation is performed, and scanning works offline.
 
 Users of v0.1.4 or earlier must manually download and extract v0.1.5 or later once. The permanent ZIP download link above stays unchanged across releases. The original updater-aware executable acts as a launcher for later managed versions.
 
@@ -71,7 +72,7 @@ Follow the [complete illustrated user guide](docs/USER_GUIDE.md) for installatio
 ![Before and after of the actual Clean document filter on a synthetic sample](docs/images/enhancement-comparison.jpg)
 
 6. Click **Add stitched page** to put the reviewed page in the queue. Repeat for every sheet. For a whole page that fits the glass, use **Top**, click **Update preview** (or click **Add top only** once to prepare it), inspect, and click **Add top only** to confirm and queue the page.
-7. Confirm the queue count, reorder if needed and click **Export PDF** once to save all queued pages.
+7. Confirm the queue count, reorder if needed, select **PDF quality**, and click **Export PDF** once to save all queued pages. High keeps original capture resolution (JPEG quality 92); Balanced caps effective resolution at 200 DPI (quality 82); Small file caps resolution at 150 DPI (quality 65). Imported PDF pages are not resized or recompressed. Choose High for fine print, signatures, and archival scans.
 
 ### Add new pages to an existing PDF
 
@@ -104,7 +105,7 @@ python -m PyInstaller --noconfirm --clean --onedir --windowed --name LongScan --
 - `longscan/naps2.py`: optional NAPS2 CLI adapter, including TWAIN
 - `longscan/app.py`: Tkinter desktop UI
 - `longscan/enhancement.py`: conservative crop, deskew and comparison review
-- `longscan/updates.py`: release checking, portable update verification and rollback
+- `longscan/updates.py`: release checking, portable update verification and failure recovery
 - `tests/`: synthetic algorithm and mocked-provider tests
 
 Roadmap: hardware validation, wider Windows driver support, fine skew correction, OCR, publisher-signed updates and installer, and later Android compatibility.

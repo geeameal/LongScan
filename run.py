@@ -33,7 +33,7 @@ def smoke_test():
         pages = core.import_pdf(first)
         assert len(pages) == 1
         assert pages[0][0].preview().size[0] > 0
-        result = core.export_pdf(pages + pages, Path(td)/"combined.pdf")
+        result = core.export_pdf(pages + pages, Path(td)/"combined.pdf",preset=list(core.EXPORT_PRESETS)[-1])
         assert len(core.import_pdf(result)) == 2
 
 def ui_smoke_test():
@@ -41,12 +41,16 @@ def ui_smoke_test():
     import tkinter as tk
     from PIL import Image
     from longscan.app import LongScanApp
-    from longscan import enhancement
+    from longscan import core, enhancement
     root = tk.Tk()
     root.withdraw()
     try:
         app = LongScanApp(root)
         root.update_idletasks()
+        labels=[app.update_menu.entrycget(i,"label") for i in range(app.update_menu.index("end")+1)
+                if app.update_menu.type(i) in ("command","checkbutton")]
+        assert all("roll back" not in label.lower() for label in labels)
+        assert tuple(app.export_quality_box.cget("values"))==tuple(core.EXPORT_PRESETS)
         original = Image.new("RGB", (160,240), (190,190,190))
         app._set_scan("Top",original)
         result = enhancement.review(original,app._token(single=True)[4])

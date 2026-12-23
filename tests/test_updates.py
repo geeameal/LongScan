@@ -94,7 +94,7 @@ class UpdateTests(unittest.TestCase):
                     u.extract_portable(data,root/f"bad{i}")
             self.assertFalse((root/"escape").exists())
 
-    def test_install_and_rollback_preserve_original(self):
+    def test_install_preserves_original_and_redirects(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td)/"state"
             original=Path(td)/"external"
@@ -113,10 +113,8 @@ class UpdateTests(unittest.TestCase):
                 self.assertEqual((original/"important.pdf").read_bytes(),b"my document")
                 self.assertFalse((u.version_folder(root,"0.1.5")/"important.pdf").exists())
                 self.assertTrue(u.redirect_if_needed("0.1.5",exe,root))
-                u.rollback_and_launch(VERSION,root)
-                self.assertEqual(u.active_state(root),{"active":"0.1.5","previous":VERSION})
-                self.assertFalse(u.redirect_if_needed("0.1.5",exe,root))
-                self.assertGreaterEqual(launch.call_count,3)
+                self.assertFalse(u.redirect_if_needed(VERSION,u.installed_exe(root,VERSION),root))
+                self.assertEqual(launch.call_count,2)
 
     def test_failed_launch_preserves_active_state(self):
         with tempfile.TemporaryDirectory() as td:
@@ -149,9 +147,14 @@ class UpdateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td, patch.object(u,"policy",return_value=u.Policy()):
             u.update_settings(td,last_check=100)
             self.assertFalse(u.auto_due(td,now=200))
+            self.assertTrue(u.auto_due(td,now=200,startup=True))
             self.assertTrue(u.auto_due(td,now=86501))
             u.update_settings(td,auto_check=False)
             self.assertFalse(u.auto_due(td,now=999999))
+            self.assertFalse(u.auto_due(td,now=999999,startup=True))
+            u.update_settings(td,auto_check=True)
+            with patch.object(u,"policy",return_value=u.Policy("manual")):
+                self.assertFalse(u.auto_due(td,now=999999,startup=True))
 
 if __name__=="__main__":
     unittest.main()

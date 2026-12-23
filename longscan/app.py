@@ -41,6 +41,7 @@ class LongScanApp:
         self.bridge_area=tk.StringVar(value="8.5 × 11.7 in")
         self.dx=tk.StringVar(value="0"); self.dy=tk.StringVar(value="0")
         self.mode=tk.StringVar(value="Smart document")
+        self.export_preset=tk.StringVar(value=next(iter(core.EXPORT_PRESETS)))
         self.intensity=tk.IntVar(value=85)
         self.auto_crop=tk.BooleanVar(value=False)
         self.auto_deskew=tk.BooleanVar(value=False)
@@ -65,7 +66,7 @@ class LongScanApp:
         self._build_update_menu()
         self.root.protocol("WM_DELETE_WINDOW", self._close_window)
         self.root.after(200,self._poll_updates)
-        self.root.after(3000,self._auto_update_check)
+        self.root.after(3000,lambda:self._auto_update_check(startup=True))
         self.root.after(100,self._poll)
         self.root.after(250,self.refresh)
 
@@ -80,20 +81,20 @@ class LongScanApp:
         menu=tk.Menu(bar,tearoff=False)
         bar.add_cascade(label="Updates",menu=menu)
         menu.add_command(label="Check for updates",command=self._check_updates)
-        menu.add_checkbutton(label="Check automatically (daily)",variable=self.auto_update,
+        menu.add_checkbutton(label="Check automatically on startup",variable=self.auto_update,
                              command=self._set_auto_update)
         menu.add_separator()
-        menu.add_command(label="Roll back to previous version",command=self._rollback_update)
         menu.add_command(label="Update information",command=self._update_info)
+        self.update_menu=menu
         self.root.configure(menu=bar)
         if self.update_root is None or updates.policy().mode=="disabled":
-            for index in (0,1,3):menu.entryconfigure(index,state="disabled")
+            for index in (0,1):menu.entryconfigure(index,state="disabled")
         elif updates.policy().mode=="manual":
             menu.entryconfigure(1,state="disabled")
 
     def _update_info(self):
         rules=updates.policy()
-        policy_description={"notify":"Automatic daily checks are available; installation always requires confirmation.",
+        policy_description={"notify":"Automatic checks run on startup and periodically; installation always requires confirmation.",
                             "manual":"Administrator policy: manual checks only.",
                             "disabled":"Administrator policy: self-updates disabled."}[rules.mode]
         info=f"LongScan {__version__}\n\n{policy_description}"
@@ -113,11 +114,11 @@ class LongScanApp:
         except Exception as exc:
             messagebox.showerror("Update settings",str(exc),parent=self.root)
 
-    def _auto_update_check(self):
+    def _auto_update_check(self,startup=False):
         self.root.after(3600000,self._auto_update_check)
         if self.update_root is not None and self.auto_update.get():
             try:
-                if updates.auto_due(self.update_root):
+                if updates.auto_due(self.update_root,startup=startup):
                     self._check_updates(automatic=True)
             except Exception:
                 pass
@@ -139,8 +140,6 @@ class LongScanApp:
         def worker():
             try:
                 release=updates.check_update(__version__,rules)
-                if automatic and release and updates.settings(root).get("skipped_version")==release.version:
-                    release=None
                 self.update_results.put((release,None,automatic))
             except Exception as exc:
                 self.update_results.put((None,str(exc),automatic))
@@ -187,7 +186,7 @@ class LongScanApp:
             return
         size=release.size/(1024*1024)
         if not messagebox.askyesno("LongScan update available",
-            f"LongScan {release.version} is available ({size:.0f} MB).\n\nDownload, verify and restart into the new version? The previous version is kept for rollback. The release is checksum-verified but not publisher-signed.",
+            f"LongScan {release.version} is available ({size:.0f} MB).\n\nDownload, verify and restart into the new version? The current working copy is retained for recovery if installation fails. The release is checksum-verified but not publisher-signed.",
             parent=self.root):return
         if not self._safe_restart():return
         self.update_installing=True
@@ -195,20 +194,6 @@ class LongScanApp:
         root,current_exe=self.update_root,Path(sys.executable)
         self._run("Downloading and verifying LongScan update; please wait…",
                   lambda:updates.install_and_launch(release,__version__,current_exe,root),
-                  lambda _:self.root.destroy())
-
-    def _rollback_update(self):
-        if self.update_root is None or updates.policy().mode=="disabled":return
-        state=updates.active_state(self.update_root)
-        previous=state.get("previous")
-        if previous==__version__ or updates.installed_exe(self.update_root,previous) is None:
-            messagebox.showinfo("Rollback","No previous managed version is available yet.",parent=self.root)
-            return
-        if not messagebox.askyesno("Roll back LongScan",f"Restart into LongScan {previous}?",parent=self.root):return
-        if not self._safe_restart():return
-        self.update_installing=True
-        self._block_for_update()
-        self._run("Starting previous version…",lambda:updates.rollback_and_launch(__version__,self.update_root),
                   lambda _:self.root.destroy())
 
     def _block_for_update(self):
@@ -357,6 +342,12 @@ class LongScanApp:
         page_scroll.pack(side="right",fill="y")
         self.page_list.pack(side="left",fill="x",expand=True)
         self.page_list.bind("<<ListboxSelect>>",self.select_page)
+        quality_row=ttk.Frame(page_panel,style="Panel.TFrame");quality_row.pack(fill="x",pady=(0,6))
+        ttk.Label(quality_row,text="PDF quality",style="Small.TLabel").pack(side="left")
+        self.export_quality_box=ttk.Combobox(quality_row,textvariable=self.export_preset,
+            values=tuple(core.EXPORT_PRESETS),state="readonly",width=29)
+        self.export_quality_box.pack(side="left",padx=6)
+        ttk.Label(quality_row,text="New scans only",style="Small.TLabel").pack(side="left")
         row=ttk.Frame(page_panel,style="Panel.TFrame");row.pack(fill="x")
         ttk.Button(row,text="Move up",command=lambda:self.move_page(-1)).pack(side="left")
         ttk.Button(row,text="Move down",command=lambda:self.move_page(1)).pack(side="left",padx=4)
@@ -700,10 +691,13 @@ class LongScanApp:
         dest=filedialog.asksaveasfilename(title="Export scanned PDF",defaultextension=".pdf",initialfile="LongScan.pdf",filetypes=[("PDF document","*.pdf")])
         if not dest:return
         pages=list(self.pages)
+        preset=self.export_preset.get()
         def done(path):
-            self.status.set(f"Saved {path.name} ({len(pages)} pages).")
-            messagebox.showinfo("PDF exported",f"Saved {len(pages)} pages to:\n{path}")
-        self._run("Creating PDF locally…",lambda:core.export_pdf(pages,dest),done)
+            size=path.stat().st_size/1024
+            detail=f"{size/1024:.2f} MB" if size>=1024 else f"{size:.0f} KB"
+            self.status.set(f"Saved {path.name} ({len(pages)} pages, {detail}).")
+            messagebox.showinfo("PDF exported",f"Saved {len(pages)} pages ({detail}) to:\n{path}")
+        self._run("Creating PDF locally…",lambda:core.export_pdf(pages,dest,preset=preset),done)
 
 def main():
     root=tk.Tk()
